@@ -1,0 +1,202 @@
+// Esconder jogos adultos — um botão nas configurações do plugin.
+//
+// Quais jogos: os que a própria Steam marca com o descritor de conteúdo
+//   3 = conteúdo sexual só para adultos, ou
+//   4 = nudez ou conteúdo sexual frequente.
+// São os dois que a loja da Steam já esconde por padrão. "Alguma nudez" (1), violência (2) e
+// "conteúdo maduro" (5) ficam de fora: pegariam The Witcher, Baldur's Gate e afins.
+//
+// Como somem: toda lista da biblioteca (coleções, Página inicial, recentes, coleções dinâmicas)
+// pergunta ao jogo `BIsAppBlocked()`, que é o filtro do Modo Família. Com o botão ligado, a nossa
+// versão responde "bloqueado" para os jogos adultos. Nada é gravado: coleções e Ocultos continuam
+// iguais, nada vai para a nuvem e vale só neste PC.
+//
+// Para as listas reagirem na hora: toda lista "visível" da Steam consulta a coleção Ocultos para
+// cada jogo. Trocar o conjunto dela por uma cópia igual faz a Steam recalcular as listas.
+import { notify } from './collections';
+import { findOwner, hookMethod } from './method-hook';
+import { readPreference, writePreference } from './preferences';
+
+const PATCHED = '__saveStateAdultPatched';
+export const ADULT_DESCRIPTORS = [3, 4];
+
+interface Overview {
+  appid: number;
+  display_name?: string;
+  visible_in_game_list?: boolean;
+  content_descriptors?: number[];
+  BHasContentDescriptor?(id: number): boolean;
+  BIsAppBlocked?(): boolean;
+}
+interface AppStore {
+  allApps?: Overview[];
+}
+
+let hide = readPreference('hide-adult', false);
+let state: 'pending' | 'ok' | 'failed' = 'pending';
+let timer: ReturnType<typeof setInterval> | undefined;
+
+const appStore = (): AppStore | undefined => (window as any).appStore;
+
+export function isAdult(ov: Overview | null | undefined): boolean {
+  if (!ov) return false;
+  try {
+    if (typeof ov.BHasContentDescriptor === 'function') {
+      return ADULT_DESCRIPTORS.some((d) => ov.BHasContentDescriptor!(d));
+    }
+    const cd = ov.content_descriptors;
+    return Array.isArray(cd) && cd.some((d) => ADULT_DESCRIPTORS.includes(d));
+  } catch {
+    return false;
+  }
+}
+
+export const isHidingAdult = () => hide;
+/** false = não deu para ligar o filtro nesta versão da Steam. */
+export const isAdultFilterAvailable = () => state !== 'failed';
+
+/** Jogos adultos da biblioteca, em ordem alfabética (para a lista nas configurações). */
+export function getAdultGames(): { appid: number; name: string }[] {
+  let apps: Overview[] = [];
+  try {
+    apps = appStore()?.allApps ?? [];
+  } catch {
+    return [];
+  }
+  return apps
+    .filter((ov) => ov && ov.visible_in_game_list !== false && isAdult(ov))
+    .map((ov) => ({ appid: ov.appid, name: ov.display_name || `App ${ov.appid}` }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function install() {
+  if (state !== 'pending') return;
+  let sample: Overview | undefined;
+  try {
+    sample = appStore()?.allApps?.[0];
+  } catch {
+    /* ainda carregando */
+  }
+  if (!sample) return;
+
+  const owner = findOwner(sample, 'BIsAppBlocked');
+  if (owner?.[PATCHED]) {
+    state = 'ok';
+    return;
+  }
+  const ok =
+    !!owner &&
+    hookMethod(owner, 'BIsAppBlocked', (fn, bindTo) =>
+      function (this: Overview, ...args: unknown[]) {
+        const self = (bindTo ?? this) as Overview;
+        if (hide && isAdult(self)) return true;
+        return fn.apply(self, args);
+      },
+    );
+  if (owner) owner[PATCHED] = true;
+  state = ok ? 'ok' : 'failed';
+  if (!ok) {
+    console.warn('[save-state-steam] não deu para ligar o filtro de jogos adultos nesta versão da Steam');
+  } else {
+    console.log('[save-state-steam] filtro de jogos adultos pronto' + (hide ? ' (escondendo)' : ''));
+    if (hide) refreshLibrary();
+  }
+  notify();
+}
+
+/** Faz a Steam recalcular as listas da biblioteca, sem mudar nenhum dado. */
+function refreshLibrary() {
+  const cs = (window as any).collectionStore;
+  if (!cs) return;
+  const collections = reachableCollections(cs);
+  // 1º limpa os totais que a Steam guarda em cache por coleção. Tem que ser antes: a troca abaixo
+  // recalcula as listas na hora, e o cabeçalho leria o total velho ("42/46").
+  for (const c of collections) {
+    try {
+      c.ClearAppCounts?.();
+    } catch {
+      /* ignora */
+    }
+  }
+  try {
+    const hidden = cs.collectionsFromStorage?.get?.('hidden') ?? cs.GetCollection?.('hidden');
+    if (hide && hidden?.m_setApps && typeof hidden.m_setApps[Symbol.iterator] === 'function') {
+      hidden.m_setApps = new Set(hidden.m_setApps);
+    } else {
+      // Uma coleção inteiramente bloqueada deixa de depender de Ocultos.
+      // Ao mostrar os jogos de novo, invalida também as listas dessas coleções.
+      for (const c of collections) {
+        if (c.m_setApps && typeof c.m_setApps[Symbol.iterator] === 'function') {
+          c.m_setApps = new Set(c.m_setApps);
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[save-state-steam] não consegui atualizar a biblioteca', e);
+  }
+}
+
+// Coleções que a lista lateral e a Página inicial usam (GetCollectionList do sp.js e afins).
+const COLLECTION_GETTERS = [
+  'userCollections',
+  'uncategorizedCollection',
+  'myGamesCollection',
+  'allGamesCollection',
+  'allAppsCollection',
+  'localGamesCollection',
+  'recentAppsCollection',
+  'recentAppCollections',
+  'appTypeCollections',
+  'siteLicenseCollection',
+  'sharedLibrariesCollections',
+];
+
+function reachableCollections(cs: any): any[] {
+  const out = new Set<any>();
+  const add = (v: any) => {
+    if (!v) return;
+    if (v instanceof Map) v.forEach(add);
+    else if (Array.isArray(v)) v.forEach(add);
+    else if (typeof v === 'object' && typeof v.id === 'string') out.add(v);
+  };
+  try {
+    cs.collectionsFromStorage?.forEach?.(add);
+  } catch {
+    /* ignora */
+  }
+  for (const key of COLLECTION_GETTERS) {
+    try {
+      add(cs[key]);
+    } catch {
+      /* getter da Steam falhou: pula */
+    }
+  }
+  return [...out];
+}
+
+export function setHideAdult(v: boolean) {
+  hide = v;
+  writePreference('hide-adult', v);
+  install();
+  if (state === 'ok') refreshLibrary();
+  notify();
+}
+
+/** Liga o filtro assim que a Steam carregar os jogos (idempotente). */
+export function startAdultFilter() {
+  if (timer || state !== 'pending') return;
+  install();
+  if (state !== 'pending') return;
+  timer = setInterval(() => {
+    try {
+      install();
+    } catch (e) {
+      state = 'failed';
+      console.error('[save-state-steam] erro no filtro de jogos adultos', e);
+    }
+    if (state !== 'pending') {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  }, 1000);
+}

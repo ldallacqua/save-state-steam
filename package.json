@@ -1,0 +1,37 @@
+{
+  "name": "save-state-steam",
+  "private": true,
+  "scripts": {
+    "embed-css": "node scripts/embed-css.js",
+    "prebuild": "node scripts/embed-css.js",
+    "build": "node scripts/pack.js",
+    "predev": "node scripts/embed-css.js",
+    "dev": "node scripts/starlight.js watch",
+    "prepare": "node scripts/starlight.js lsp",
+    "typecheck": "node scripts/embed-css.js && tsc --noEmit",
+    "check-patches": "node scripts/check-patches.js",
+    "install-plugin": "node scripts/embed-css.js && node scripts/pack.js --install",
+    "test": "npm run build && node test/build-harness.js && node test/run.js",
+    "shots": "npm run build && node test/build-harness.js && node test/run.js --shots",
+    "verify": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@steambrew/starlight": "^1.1.7",
+    "@types/react": "19.1.1",
+    "@types/react-dom": "19.1.1",
+    "mobx": "^6.16.1",
+    "playwright": "1.65.2",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "typescript": "^5.9.3"
+  },
+  "version": "0.2.0",
+  "description": "Collection-based game statuses in the Steam desktop library.",
+  "repository": {
+    "url": "git+https://github.com/ldallacqua/save-state-steam.git",
+    "type": "git"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

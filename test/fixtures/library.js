@@ -1,0 +1,36 @@
+// Fictional games and IDs. Keep this fixture independent of Steam and user data.
+const apps = {
+  900001: { name: 'Antenna Valley', cd: [] },
+  900002: { name: 'Ash and Aurora', cd: [] },
+  900003: { name: 'Blackwater Echo', cd: [] },
+  900004: { name: 'Copper Relay', cd: [] },
+  900005: { name: 'Drift Station', cd: [] },
+  900006: { name: 'Field Notes', cd: [] },
+  900007: { name: 'Glass Orbit', cd: [1] },
+  900008: { name: 'Hollow Meridian', cd: [] },
+  900009: { name: 'Juniper Route', cd: [] },
+  900010: { name: 'Lunar Post', cd: [3] },
+  900011: { name: 'Paper Signals', cd: [] },
+  900012: { name: 'Quiet Engine', cd: [4] },
+  900013: { name: 'Southbound Signal', cd: [] },
+  900014: { name: 'Tidal Archive', cd: [] },
+  900015: { name: 'Umber Line', cd: [] },
+  900016: { name: 'Violet Moraine', cd: [] },
+  900017: { name: 'Winter Circuit', cd: [] },
+};
+
+const collections = [
+  { id: 'test-playing', name: 'PLAYING', added: [900003, 900011] },
+  { id: 'test-on-hold', name: 'ON HOLD', added: [900008] },
+  { id: 'test-backlog', name: 'BACKLOG', added: [900005, 900007, 900010] },
+  { id: 'test-maybe', name: 'MAYBE', added: [900002] },
+  { id: 'test-to-replay', name: 'TO REPLAY', added: [900013] },
+  { id: 'test-completed', name: 'COMPLETED', added: [900014, 900017] },
+  { id: 'test-retired', name: 'RETIRED', added: [900016] },
+  { id: 'test-dropped', name: 'DROPPED', added: [900009] },
+  { id: 'test-trash', name: 'TRASH', added: [900012] },
+  { id: 'favorite', name: 'Favoritos', added: [900014] },
+  { id: 'hidden', name: 'Ocultos', added: [900015] },
+];
+
+module.exports = { apps, collections };

@@ -1,0 +1,245 @@
+/* Save State for Steam - visual language. All classes prefixed ss-. */
+:root {
+  /* base hue per status */
+  --ss-playing:   #9bd13c;
+  --ss-on-hold:   #f2b84b;
+  --ss-backlog:   #7a9cff;
+  --ss-maybe:     #b48cf2;
+  --ss-to-replay: #5ac8f5;
+  --ss-completed: #3ecfa8;
+  --ss-retired:   #c4b08a;
+  --ss-dropped:   #ef7b5a;
+  --ss-trash:     #8d939e;
+  --ss-conflict:  #ff4f8b;
+  --ss-none:      #8b929a;
+
+  /* readable text tint per status (>=4.5:1 on its badge bg over Steam dark) */
+  --ss-playing-fg:   #c6ec84;
+  --ss-on-hold-fg:   #ffd88a;
+  --ss-backlog-fg:   #b4c6ff;
+  --ss-maybe-fg:     #d6bfff;
+  --ss-to-replay-fg: #a3e2fb;
+  --ss-completed-fg: #86e8cc;
+  --ss-retired-fg:   #dccfb4;
+  --ss-dropped-fg:   #ffb39c;
+  --ss-trash-fg:     #b2b7c0;
+  --ss-conflict-fg:  #ff9cbd;
+
+  /* surfaces (tuned to Steam 2023+ library) */
+  --ss-surface:       #2b323d;
+  --ss-surface-hover: rgba(255,255,255,.07);
+  --ss-surface-press: rgba(255,255,255,.12);
+  --ss-border:        rgba(255,255,255,.10);
+  --ss-text:          #dcdedf;
+  --ss-text-dim:      #8f98a0;
+  --ss-focus:         #66c0f4;
+  --ss-font: "Motiva Sans", Helvetica, Arial, sans-serif;
+  --ss-dur: 120ms;
+  --ss-ease: cubic-bezier(.2,.7,.2,1);
+}
+
+/* ---------- per-status resolved tokens (set on any element with data-status) ---------- */
+.ss-badge, .ss-chip, .ss-menu-item, .ss-ctx-item, .ss-ctx-label-icon { --c: var(--ss-none); --fg: var(--ss-text-dim); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="playing"]   { --c: var(--ss-playing);   --fg: var(--ss-playing-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="on-hold"]   { --c: var(--ss-on-hold);   --fg: var(--ss-on-hold-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="backlog"]   { --c: var(--ss-backlog);   --fg: var(--ss-backlog-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="maybe"]     { --c: var(--ss-maybe);     --fg: var(--ss-maybe-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="to-replay"] { --c: var(--ss-to-replay); --fg: var(--ss-to-replay-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="completed"] { --c: var(--ss-completed); --fg: var(--ss-completed-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="retired"]   { --c: var(--ss-retired);   --fg: var(--ss-retired-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="dropped"]   { --c: var(--ss-dropped);   --fg: var(--ss-dropped-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="trash"]     { --c: var(--ss-trash);     --fg: var(--ss-trash-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="conflict"]  { --c: var(--ss-conflict);  --fg: var(--ss-conflict-fg); }
+
+/* ---------- sidebar badge (ícone) ---------- */
+.ss-icon { display: block; width: 100%; height: 100%; overflow: visible; }
+.ss-badge {
+  box-sizing: border-box; flex: 0 0 auto; align-self: center;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; margin: 0 8px 0 auto; padding: 0;
+  color: var(--c); opacity: .82; background: none; border: 0;
+  pointer-events: auto; user-select: none;
+  transition: color var(--ss-dur) var(--ss-ease), opacity var(--ss-dur) var(--ss-ease);
+}
+.ss-badge:hover { opacity: 1; }
+/* discretos: o que foi descartado fala mais baixo; "ao vivo" e conflito, mais alto */
+.ss-badge[data-status="dropped"], .ss-badge[data-status="trash"] { opacity: .55; }
+.ss-badge[data-status="playing"], .ss-badge[data-status="conflict"] { opacity: 1; }
+.ss-badge[data-status="none"] { display: none !important; }
+
+/* ---------- picker ---------- */
+.ss-picker, .ss-picker *, .ss-picker *::before, .ss-picker *::after { box-sizing: border-box; }
+/* Steam: AppButtonsContainer é flex sem align-items; botões 32×32, raio 4px, 10px entre eles */
+.ss-picker { position: relative; display: inline-flex; align-items: center; align-self: center; flex: none; gap: 8px; margin-inline-end: 10px; font: 400 14px/1.2 var(--ss-font); color: var(--ss-text); }
+.ss-picker-label { margin-right: 2px; font: 500 11px/1 var(--ss-font); letter-spacing: .08em; text-transform: uppercase; color: var(--ss-text-dim); }
+
+.ss-chip {
+  appearance: none; -webkit-appearance: none; margin: 0; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 32px; padding: 0 12px 0 10px; border-radius: 4px;
+  border: 0;
+  background: rgba(172,178,201,.14);
+  color: var(--ss-text);
+  font: 500 14px/1 var(--ss-font); letter-spacing: .02em; text-transform: none; text-shadow: none;
+  white-space: nowrap; outline: none;
+  transition: background var(--ss-dur) var(--ss-ease), border-color var(--ss-dur) var(--ss-ease), box-shadow var(--ss-dur) var(--ss-ease);
+}
+.ss-chip-dot, .ss-menu-dot {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; padding: 0; box-sizing: border-box;
+  color: var(--c); background: none;
+}
+:is(.ss-chip,.ss-menu-item)[data-status="none"] :is(.ss-chip-dot,.ss-menu-dot) { background: transparent; box-shadow: none; border: 1.5px dashed rgba(255,255,255,.35); border-radius: 50%; width: 14px; height: 14px; margin: 1px; }
+
+.ss-chip-label { font: inherit; color: inherit; }
+.ss-chip-caret {
+  width: 0; height: 0; margin-left: 2px; border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-top: 5px solid currentColor; opacity: .7; transition: transform var(--ss-dur) var(--ss-ease);
+}
+/* none: quiet, dashed, dim */
+.ss-chip[data-status="none"] { color: var(--ss-text-dim); }
+.ss-chip[data-status="conflict"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent); }
+
+.ss-chip:hover { background: rgba(172,178,201,.22); }
+.ss-chip[data-status="none"]:hover { color: var(--ss-text); }
+.ss-chip:active { background: rgba(172,178,201,.28); transform: translateY(.5px); }
+.ss-chip:focus-visible { box-shadow: 0 0 0 2px #171a21, 0 0 0 4px var(--ss-focus); }
+.ss-chip[aria-expanded="true"] { background: rgba(172,178,201,.26); }
+.ss-chip[aria-expanded="true"] .ss-chip-caret { transform: rotate(180deg); }
+.ss-chip:disabled, .ss-chip[aria-disabled="true"] { opacity: .45; cursor: default; pointer-events: none; }
+
+/* ---------- menu ---------- */
+.ss-menu {
+  position: absolute; z-index: 9999; top: calc(100% + 6px); left: 0; width: 248px; max-width: calc(100vw - 16px); max-height: 70vh; overflow: auto;
+  margin: 0; padding: 6px; border-radius: 4px;
+  background: var(--ss-surface); border: 1px solid var(--ss-border);
+  box-shadow: 0 12px 32px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.4);
+  font: 400 14px/1.2 var(--ss-font); color: var(--ss-text);
+  opacity: 0; visibility: hidden; transform: translateY(-4px);
+  transition: opacity var(--ss-dur) var(--ss-ease), transform var(--ss-dur) var(--ss-ease), visibility 0s linear var(--ss-dur);
+}
+.ss-picker[data-open="true"] > .ss-menu, .ss-menu[data-open="true"] {
+  opacity: 1; visibility: visible; transform: none; transition-delay: 0s;
+}
+.ss-menu-heading { padding: 6px 10px 4px; font: 600 10px/1 var(--ss-font); letter-spacing: .1em; text-transform: uppercase; color: var(--ss-text-dim); }
+.ss-menu-sep { height: 1px; margin: 5px 4px; background: var(--ss-border); }
+.ss-menu-note { display: flex; gap: 8px; margin: 2px 2px 6px; padding: 8px 10px; border-radius: 3px; font: 400 12px/1.35 var(--ss-font);
+  color: var(--ss-conflict-fg); background: color-mix(in srgb, var(--ss-conflict) 12%, transparent); border: 1px dashed color-mix(in srgb, var(--ss-conflict) 55%, transparent); }
+.ss-menu-note::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 50%; text-align: center; font: 700 11px/16px var(--ss-font); color: #1b2028; background: var(--ss-conflict); }
+
+.ss-menu-item {
+  appearance: none; -webkit-appearance: none; margin: 0; width: 100%; cursor: pointer; text-align: left;
+  display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px 0 8px; border-radius: 3px;
+  border: 0; background: transparent; color: var(--ss-text);
+  font: 400 14px/1 var(--ss-font); letter-spacing: 0; text-transform: none; text-shadow: none; outline: none;
+  transition: background var(--ss-dur) var(--ss-ease);
+}
+.ss-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-menu-count { flex: none; font-size: 12px; color: var(--ss-text-dim); font-variant-numeric: tabular-nums; }
+.ss-menu-check { flex: none; width: 14px; height: 14px; opacity: 0; position: relative; }
+.ss-menu-check::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--fg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ss-menu-item[aria-checked="true"] { color: #fff; font-weight: 500; }
+.ss-menu-item[aria-checked="true"] .ss-menu-check { opacity: 1; }
+.ss-menu-item:hover { background: var(--ss-surface-hover); }
+.ss-menu-item:active { background: var(--ss-surface-press); }
+.ss-menu-item:focus-visible { background: var(--ss-surface-hover); box-shadow: inset 0 0 0 2px var(--ss-focus); }
+.ss-menu-item[data-status="none"] { color: var(--ss-text-dim); }
+.ss-menu-item[data-status="none"][aria-checked="true"] { color: var(--ss-text); }
+.ss-menu-item:disabled, .ss-menu-item[aria-disabled="true"] { opacity: .4; cursor: default; pointer-events: none; }
+/* in conflict, memberships are flagged: item is checked AND marked */
+.ss-menu-item[data-member="true"] { color: #fff; font-weight: 500; background: color-mix(in srgb, var(--ss-conflict) 9%, transparent); }
+.ss-menu-item[data-member="true"]:hover { background: color-mix(in srgb, var(--ss-conflict) 16%, transparent); }
+/* etiqueta de texto (não depende de cor): o jogo está nesta coleção agora */
+.ss-menu-item[data-member="true"] .ss-menu-label { flex: 0 1 auto; }
+.ss-menu-item[data-member="true"] .ss-menu-label::after {
+  content: "ATUAL"; display: inline-block; margin-left: 8px; padding: 2px 5px; vertical-align: 1px; border-radius: 3px;
+  font: 700 9px/1 var(--ss-font); letter-spacing: .08em; color: var(--ss-conflict-fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ss-conflict) 70%, transparent);
+}
+.ss-menu-item[data-member="true"] .ss-menu-count { margin-left: auto; }
+
+/* ---------- optional: collections overview tile accent ---------- */
+.ss-tile-accent { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--c, var(--ss-none)); opacity: .85; pointer-events: none; }
+.ss-tile-accent[data-status="playing"]{--c:var(--ss-playing)} .ss-tile-accent[data-status="on-hold"]{--c:var(--ss-on-hold)}
+.ss-tile-accent[data-status="backlog"]{--c:var(--ss-backlog)} .ss-tile-accent[data-status="maybe"]{--c:var(--ss-maybe)}
+.ss-tile-accent[data-status="to-replay"]{--c:var(--ss-to-replay)} .ss-tile-accent[data-status="completed"]{--c:var(--ss-completed)}
+.ss-tile-accent[data-status="retired"]{--c:var(--ss-retired)} .ss-tile-accent[data-status="dropped"]{--c:var(--ss-dropped)}
+.ss-tile-accent[data-status="trash"]{--c:var(--ss-trash)}
+
+@media (prefers-reduced-motion: reduce) { .ss-badge, .ss-chip, .ss-chip-caret, .ss-menu, .ss-menu-item { transition: none !important; } }
+
+/* ---------- context menu (Status submenu) ---------- */
+/* Steam's menu is #3d4450 and inverts to #dcdedf on hover. Everything here follows
+   currentColor, except the icon/check, which use --ic/--ck and darken on hover.
+   The parent row's hashed "active" class (submenu open) is covered at runtime in context-menu.tsx. */
+
+/* parent row label (child of Steam's div.Label) */
+.ss-ctx-label { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
+.ss-ctx-label-icon {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-inline: -4px 6px; margin-block: -4px;
+  color: var(--c);
+}
+.ss-ctx-label-text { flex: none; }
+.ss-ctx-label-value {
+  flex: 0 1 auto; min-width: 0; max-width: 120px; margin-inline-start: auto; padding-inline-start: 16px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; color: color-mix(in srgb, currentColor 62%, transparent);
+}
+/* dashed circle for none / mixed (StatusIcon renders nothing for 'none') */
+:is(.ss-ctx-label-icon,.ss-ctx-icon):is([data-status="none"],[data-status="mixed"])::before,
+.ss-ctx-item[data-status="none"] .ss-ctx-icon::before {
+  content: ""; width: 12px; height: 12px; box-sizing: border-box;
+  border: 1.5px dashed currentColor; border-radius: 50%; opacity: .7;
+}
+.contextMenuItem:hover .ss-ctx-label-icon,
+.contextMenuItem:active .ss-ctx-label-icon,
+.contextMenuItem:focus-visible .ss-ctx-label-icon {
+  color: color-mix(in srgb, var(--c) 42%, #1f2630);
+}
+
+/* submenu items: Steam's item + ss-ctx-item, data-status, aria-checked */
+.contextMenuItem.ss-ctx-item {
+  --ic: var(--c);   /* icon colour  */
+  --ck: var(--fg);  /* check colour */
+  min-width: 208px;
+}
+/* on Steam's light hover background, use a darkened hue instead of the light tints */
+.contextMenuItem.ss-ctx-item:hover,
+.contextMenuItem.ss-ctx-item:active,
+.contextMenuItem.ss-ctx-item:focus-visible {
+  --ic: color-mix(in srgb, var(--c) 42%, #1f2630);
+  --ck: color-mix(in srgb, var(--c) 42%, #1f2630);
+}
+.ss-ctx-icon {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-inline: -4px 8px; margin-block: -4px;
+  color: var(--ic);
+}
+.ss-ctx-icon .ss-icon { width: 100%; height: 100%; }
+.ss-ctx-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-ctx-item[data-status="none"] .ss-ctx-name { color: color-mix(in srgb, currentColor 75%, transparent); }
+.ss-ctx-item[data-status="none"][aria-checked="true"] .ss-ctx-name { color: inherit; }
+.ss-ctx-count {
+  flex: none; min-width: 3ch; margin-inline-start: 16px; text-align: right;
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, currentColor 68%, transparent);
+}
+
+/* check slot is always reserved so counts stay in one column */
+.ss-ctx-check { flex: none; position: relative; width: 14px; height: 14px; margin-inline-start: 12px; color: var(--ck); }
+.ss-ctx-item[aria-checked="true"] .ss-ctx-check::after {
+  content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.ss-ctx-item[aria-checked="mixed"] .ss-ctx-check::after {
+  content: ""; position: absolute; left: 2px; top: 6px; width: 10px; height: 2px;
+  border-radius: 1px; background: currentColor; opacity: .85;
+}
+/* conflict: one game in 2+ status collections; each membership gets a pink "!" disc */
+.ss-ctx-item[data-conflict="true"] .ss-ctx-check::after {
+  content: "!"; left: 0; top: 0; width: 14px; height: 14px; border: 0; border-radius: 50%; transform: none;
+  background: var(--ss-conflict); color: #1b2028; opacity: 1;
+  font: 700 10px/14px var(--ss-font); text-align: center;
+}
+.ss-ctx-item[aria-disabled="true"] .ss-ctx-icon { opacity: .45; }

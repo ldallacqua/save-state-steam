@@ -1,0 +1,22 @@
+[plugin]
+id = "io.github.ldallacqua.save-state-steam"
+name = "Save State for Steam"
+version = "0.2.0"
+author = "Lucas"
+description = "Organize the Steam Library with game statuses, a context menu, and an optional mature-content filter."
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "auto"
+
+[logger]
+padding = 0
+backend_prefix  = "BCK"
+frontend_prefix = "FRT"
+webview_prefix  = "WEB"

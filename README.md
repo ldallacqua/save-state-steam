@@ -1,0 +1,71 @@
+# Save State for Steam
+
+**One status per game, right in your Steam Library.**
+
+Save State for Steam is a Millennium extension from the Save State project, formerly Shelf. It turns the Steam collections you already use into a status system. Move a game from **Backlog** to **Playing** or **Completed** from its page, its right-click menu, or by dragging it in the Library.
+
+[Download the latest release](https://github.com/ldallacqua/save-state-steam/releases/latest) · [Install](#install) · [Develop](#develop) · [Contribute](CONTRIBUTING.md)
+
+![Save State status picker with a checked On Hold entry and status badges beside games in the Library](docs/images/status-picker.png)
+
+_Preview generated from the test harness with fictional games._
+
+## What you can do
+
+| In Steam | What Save State adds |
+| --- | --- |
+| Library sidebar | A colored icon beside each game that has a status. |
+| Game details | A status picker next to the Play controls. |
+| Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **Sem status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
+| Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
+| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. |
+
+The default collection names are `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings. The current interface labels are in Portuguese (Brazil).
+
+## Install
+
+You need the Steam desktop client and [Millennium](https://docs.steambrew.app/users/getting-started/installation). The live integration has been verified on Windows.
+
+1. Download **`io.github.ldallacqua.save-state-steam.star`** from the [latest release](https://github.com/ldallacqua/save-state-steam/releases/latest).
+2. Exit Steam, then copy the package into `<Steam>/millennium/plugins/`.
+3. Open Steam and enable **Save State for Steam** under **Steam → Millennium → Plugins**. Restart Steam to apply the Library hooks.
+
+### Upgrade from Shelf Status
+
+Disable **Shelf Status** before enabling Save State for Steam. The new package imports missing local preferences on first load, including the adult filter, remembered collections, custom overrides, and exclusive mode. Your game statuses stay in your Steam collections. Existing Save State for Steam preferences take precedence.
+
+### If a Steam update breaks the Library
+
+Disable the extension in Millennium and restart Steam. If the Library fails to render, open the following address through the OS [using Millennium’s URL protocol](https://docs.steambrew.app/users/guides/millennium-protocol).
+
+```text
+steam://millennium/settings/plugins/disable/io.github.ldallacqua.save-state-steam
+```
+
+## Develop
+
+Use Node.js 24 and npm on Windows or Linux x64. The test suite uses a headless Chromium browser and fictional data. It can run without an installed Steam client or account.
+
+```bash
+npm ci
+npx playwright install chromium --only-shell
+npm run verify
+```
+
+On Linux, the browser installer accepts `--with-deps` to set up missing system libraries.
+
+| Command | Result |
+| --- | --- |
+| `npm run verify` | Type-checks the frontend, builds the real package, and runs the browser suite. |
+| `npm run build` | Writes the `.star` archive and its extracted frontend bundle to `dist/`. |
+| `npm run shots` | Generates the picker and conflict previews in `test/out/`. |
+| `npm run check-patches -- "<Steam folder>"` | Checks the hooks against one installed Steam build. |
+| `npm run install-plugin` | Builds and installs the package in the detected Millennium installation. |
+
+## Data and compatibility
+
+Steam stores and synchronizes game membership. The extension stores its own preferences in the local Steam browser profile and sends no telemetry. The adult filter runs locally. Steam's global search and Downloads can still surface games it hides from the Library.
+
+Steam’s Library internals can change between client builds. The extension waits for the collection store to become ready and provides native fallbacks when its hooks are unavailable. See [Architecture](docs/architecture.md) for the integration boundaries and [AGENTS.md](AGENTS.md) for the tool-independent contributor guide.
+
+Save State for Steam is an independent extension for Millennium.

@@ -1,0 +1,44 @@
+// Save State for Steam — ponto de entrada do frontend (roda no SharedJSContext da Steam).
+import { definePlugin } from 'millennium';
+import { startAdultFilter } from './adult-filter';
+import { readUserCollections, start } from './collections';
+import { ContextMenuItems } from './context-menu';
+import { RowBadge, StatusPicker } from './components';
+import { SettingsPanel } from './settings';
+
+/**
+ * Componentes que os patches do backend (backend/main.lua) inserem na UI da Steam:
+ *   RowBadge     → fim de cada linha da lista de jogos
+ *   StatusPicker → barra do botão Jogar, na página do jogo
+ *   ContextMenuItems → submenu "Status ▸" no menu do botão direito (troca Adicionar a / Remover de)
+ */
+/** @ffi */
+export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems };
+
+const Icon = () => (
+  <svg viewBox="0 0 16 16" width="16" height="16" style={{ marginRight: 5 }} aria-hidden="true">
+    <rect x="1.5" y="2" width="3.5" height="12" rx="1" fill="#9bd13c" />
+    <rect x="6.25" y="4" width="3.5" height="10" rx="1" fill="#7a9cff" />
+    <rect x="11" y="3" width="3.5" height="11" rx="1" fill="#3ecfa8" />
+  </svg>
+);
+
+export default definePlugin(() => {
+  // Liga o status exclusivo, o observador de mudanças e o filtro de jogos adultos
+  // assim que a Steam carregar as coleções.
+  const boot = () => {
+    if (!readUserCollections()) {
+      setTimeout(boot, 1000);
+      return;
+    }
+    start();
+    startAdultFilter();
+  };
+  boot();
+
+  return {
+    title: 'Save State for Steam',
+    icon: <Icon />,
+    content: <SettingsPanel />,
+  };
+});

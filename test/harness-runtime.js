@@ -1,0 +1,827 @@
+// Runtime do harness (roda no navegador ANTES do bundle do plugin).
+// Simula o pedaço da Steam que o plugin usa: SP_REACT, MILLENNIUM_API, collectionStore e appStore.
+(function () {
+  const R = __require('react');
+  const JSX = __require('react/jsx-runtime');
+  const RD = __require('react-dom');
+  const RDC = __require('react-dom/client');
+  const h = JSX.jsx;
+  const hs = JSX.jsxs;
+
+  window.SP_REACT = R;
+  window.SP_JSX_FACTORY = JSX;
+  window.SP_REACTDOM = RD;
+  window.MILLENNIUM_BACKEND_IPC = { postMessage: async () => ({}) };
+
+  // Componentes do Millennium usados pelo painel de configurações (versões simples).
+  const Field = (p) =>
+    hs('div', {
+      style: { display: 'flex', gap: 12, alignItems: 'center', padding: `8px 0 8px ${p.indentLevel ? 24 : 0}px`, borderBottom: '1px solid #2a2f37' },
+      children: [
+        hs('div', { style: { flex: 1 }, children: [h('div', { style: { fontWeight: 600 }, children: p.label }), p.description ? h('div', { style: { color: '#8b929a', fontSize: 12 }, children: p.description }) : null] }),
+        p.children,
+      ],
+    });
+  const Toggle = (p) => h('button', { 'data-toggle': String(!!p.value), onClick: () => p.onChange && p.onChange(!p.value), children: p.value ? 'ON' : 'OFF' });
+  const DialogButton = (p) => h('button', { 'data-dialog-button': '', onClick: p.onClick, children: p.children });
+  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton };
+  window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = {}; // onde o Millennium guarda o painel de configurações
+
+  // MobX, como na Steam (sp.js chama configure({enforceActions:"never"}))
+  const mobx = __require('mobx');
+  mobx.configure({ enforceActions: 'never' });
+
+  // ---------- simulador de controle da Steam (sp.js): engole Esc/Enter/setas na captura da janela ----------
+  // Mesma lógica do cliente: contador de pausa por janela (função "JC") e stopPropagation (não o Immediate).
+  const kbPaused = new WeakMap();
+  // prettier-ignore
+  function JC(g){kbPaused.set(g,(kbPaused.get(g)??0)+1);let m=!1;return()=>{if(m)return;m=!0;const w=(kbPaused.get(g)??1)-1;w>0?kbPaused.set(g,w):kbPaused.delete(g)}}
+  class KeyboardSimulator {
+    constructor(win) {
+      this.win = win;
+      this.swallowed = [];
+      win.addEventListener('keydown', (e) => this.OnKeyDown(e), { capture: true });
+    }
+    BShouldSwallowEventForTextInputWorkaround() {
+      return false;
+    }
+    OnKeyDown(e) {
+      if ((kbPaused.get(this.win) ?? 0) > 0 || e.altKey) return;
+      if (['Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.swallowed.push(e.key);
+      }
+    }
+  }
+  const kbModule = { JC, Qh: KeyboardSimulator, RI: (b) => b };
+  window.__kb = { kbPaused, sim: new KeyboardSimulator(window) };
+  window.MILLENNIUM_API.findModuleDetailsByExport = (filter) => {
+    for (const [k, v] of Object.entries(kbModule)) if (filter(v, k)) return [kbModule, v, k, '71141'];
+    return [undefined, undefined, undefined, undefined];
+  };
+
+  // ---------- coleções simuladas, com a mesma lógica do cliente (AddApps → Save → UpdateAllApps) ----------
+  const D = window.__DATA;
+  const saves = [];
+
+  // ---------- jogos (CAppOverview do sp.js) ----------
+  // BIsAppBlocked fica na classe base e pergunta ao Modo Família (aqui: desligado).
+  const parental = { BIsAppBlocked: () => false };
+  class OverviewBase {
+    constructor(id, a) {
+      this.appid = Number(id);
+      this.display_name = a.name;
+      this.app_type = 1;
+      this.visible_in_game_list = true;
+      this.m_setContentDescriptors = new Set(a.cd || []);
+    }
+    BIsAppBlocked() {
+      return parental.BIsAppBlocked(this.appid);
+    }
+    BHasContentDescriptor(d) {
+      return this.m_setContentDescriptors.has(d);
+    }
+    get content_descriptors() {
+      return [...this.m_setContentDescriptors];
+    }
+  }
+  class AppOverview extends OverviewBase {}
+  const overviews = new Map(Object.keys(D.apps).map((id) => [Number(id), new AppOverview(id, D.apps[id])]));
+
+  // ---------- coleções simuladas, com a mesma lógica do cliente (AddApps → Save → UpdateAllApps) ----------
+  // Como na Steam: m_setApps é observável e allApps/visibleApps são computados (keepAlive).
+  class BaseCollection {
+    constructor(id, name) {
+      this.id = id;
+      this.m_strName = name;
+      this.m_setApps = new Set();
+      mobx.makeObservable(this, {
+        m_strName: mobx.observable,
+        m_setApps: mobx.observable,
+        allApps: mobx.computed({ keepAlive: true }),
+        visibleApps: mobx.computed({ keepAlive: true }),
+      });
+    }
+    get displayName() {
+      return this.m_strName;
+    }
+    get apps() {
+      return this.m_setApps;
+    }
+    // só jogos que aparecem na biblioteca (licenças removidas ficam de fora)
+    get allApps() {
+      return [...this.m_setApps].map((id) => overviews.get(id)).filter(Boolean);
+    }
+    // igual ao sp.js: Ocultos mostra os seus menos os bloqueados; as outras usam BIsVisible
+    get visibleApps() {
+      return this.allApps.filter((ov) => (this.id === 'hidden' ? !ov.BIsAppBlocked() : window.collectionStore.BIsVisible(ov)));
+    }
+    // Como no sp.js: o total do cabeçalho fica num cache comum (não observável) até ClearAppCounts.
+    GetAppCountWithToolsFilter() {
+      if (this.m_nCachedCount === undefined) {
+        this.m_nCachedCount = this.allApps.filter((ov) => (this.id === 'hidden' ? !ov.BIsAppBlocked() : window.collectionStore.BIsVisible(ov))).length;
+      }
+      return this.m_nCachedCount;
+    }
+    ClearAppCounts() {
+      this.m_nCachedCount = undefined;
+    }
+  }
+  class StaticCollection extends BaseCollection {
+    constructor(id, name, apps) {
+      super(id, name);
+      this.m_setAddedManually = new Set(apps);
+      this.m_setRemovedManually = new Set();
+      this.m_setApps = new Set(apps);
+      this.bAllowsDragAndDrop = true;
+    }
+    AsDragDropCollection() {
+      return this.bAllowsDragAndDrop ? this : null;
+    }
+    // No sp.js, UpdateApps é uma action: troca o conjunto e limpa o cache de contagem no mesmo lote.
+    UpdateAllApps() {
+      mobx.runInAction(() => {
+        this.m_setApps = new Set(this.m_setAddedManually);
+        this.ClearAppCounts();
+      });
+    }
+    async Save() {
+      this.UpdateAllApps();
+      saves.push(this.id);
+    }
+    AddApps(list) {
+      for (const a of list) {
+        this.m_setAddedManually.add(a.appid);
+        this.m_setRemovedManually.delete(a.appid);
+      }
+      this.Save();
+    }
+    RemoveApps(list) {
+      for (const a of list) {
+        this.m_setAddedManually.delete(a.appid);
+        this.m_setRemovedManually.add(a.appid);
+      }
+      this.Save();
+    }
+  }
+  // Igual ao cliente (sp.js): AddApps/RemoveApps levam o @bind da Valve, aplicado pelo
+  // __decorateClass do esbuild. No protótipo fica só um getter; o 1º acesso grava na instância
+  // uma cópia somente-leitura do método já com bind.
+  function valveBind(target, key, desc) {
+    return {
+      get() {
+        const c = desc.value.bind(this);
+        Object.prototype.hasOwnProperty.call(this, key) || Object.defineProperty(this, key, { value: c });
+        return c;
+      },
+    };
+  }
+  function decorateClass(decorators, target, key, kind) {
+    let r = kind > 1 ? undefined : kind ? Object.getOwnPropertyDescriptor(target, key) : target;
+    for (let i = decorators.length - 1; i >= 0; i--) {
+      const d = decorators[i];
+      if (d) r = (kind ? d(target, key, r) : d(r)) || r;
+    }
+    if (kind && r) Object.defineProperty(target, key, r);
+    return r;
+  }
+  decorateClass([valveBind], StaticCollection.prototype, 'AddApps', 1);
+  decorateClass([valveBind], StaticCollection.prototype, 'RemoveApps', 1);
+
+  class DynamicCollection extends BaseCollection {
+    constructor(id, name) {
+      super(id, name);
+      this.bAllowsDragAndDrop = false;
+    }
+    AsDragDropCollection() {
+      return null;
+    }
+  }
+
+  const cols = D.collections.map((c) => (c.dynamic ? new DynamicCollection(c.id, c.name) : new StaticCollection(c.id, c.name, c.added)));
+  let storageReady = true;
+  let collectionReads = 0;
+  window.collectionStore = {
+    get userCollections() {
+      collectionReads++;
+      return [...this.collectionsFromStorage.values()];
+    },
+    get collectionsFromStorage() {
+      return storageReady ? new Map(cols.map((c) => [c.id, c])) : undefined;
+    },
+    GetCollection: (id) => cols.find((c) => c.id === id),
+    BIsSystemCollectionId: (id) => ['favorite', 'hidden', 'uncategorized'].includes(id) || id.startsWith('type-'),
+    BIsHidden(app) {
+      const id = typeof app === 'number' ? app : app.appid;
+      const hidden = this.collectionsFromStorage.get('hidden');
+      return !!hidden && hidden.apps.has(id);
+    },
+    BIsVisible(app) {
+      const ov = typeof app === 'number' ? window.appStore.GetAppOverviewByAppID(app) : app;
+      if (!ov || !ov.visible_in_game_list) return false;
+      return !ov.BIsAppBlocked() && !this.BIsHidden(ov.appid);
+    },
+  };
+  window.appStore = {
+    get allApps() {
+      return [...overviews.values()];
+    },
+    GetAppOverviewByAppID: (id) => overviews.get(Number(id)),
+  };
+  // Uma coleção já usada antes do plugin carregar: o método fica preso (somente-leitura) na instância.
+  void cols.find((c) => c.m_strName === 'DROPPED')?.AddApps;
+
+  // A "biblioteca" já está na tela antes do plugin carregar: observa as listas visíveis desde já.
+  // (assim o teste pega o caso real em que os valores computados existem antes do nosso gancho)
+  // Cabeçalho da lista lateral, como o visibleRows do sp.js: "(mostrados/total)", ou "(n)" quando batem.
+  const ui = { counts: {}, headers: {}, runs: 0 };
+  mobx.autorun(() => {
+    ui.runs++;
+    for (const c of cols) {
+      const shown = c.visibleApps.length;
+      const total = c.GetAppCountWithToolsFilter();
+      ui.counts[c.id] = shown;
+      ui.headers[c.id] = shown === total ? `(${shown})` : `(${shown}/${total})`;
+    }
+  });
+  window.__ui = ui;
+
+  // ---------- utilitários ----------
+  const STATUS_NAMES = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
+  const byName = (n) => cols.find((c) => c.m_strName === n);
+  const statusOf = (id) => cols.filter((c) => c instanceof StaticCollection && STATUS_NAMES.includes(c.m_strName) && c.apps.has(id)).map((c) => c.m_strName);
+  const ov = (id) => window.appStore.GetAppOverviewByAppID(id);
+  const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+  const hooks = () => window.PLUGIN_LIST[window.__PLUGIN_ID].SaveStateHooks;
+  const firstOf = (name) => [...byName(name).apps].find((id) => D.apps[id]);
+  const sortedLibrary = () => Object.keys(D.apps).map(Number).sort((a, b) => D.apps[a].name.localeCompare(D.apps[b].name));
+
+  function mount(el) {
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    const root = RDC.createRoot(div);
+    RD.flushSync(() => root.render(el));
+    return { div, root, unmount: () => { root.unmount(); div.remove(); } };
+  }
+
+  async function testContextMenu(check, H) {
+    // Mesmas entradas que o patch recebe, com os submenus e itens nativos simulados.
+    function Submenu({ label, children }) {
+      return hs('section', { children: [h('header', { children: label }), h('div', { children })] });
+    }
+    class MenuItem extends R.Component {
+      OnOKButton() { this.OnClick(); }
+      OnClick() { this.props.onSelected?.(); }
+      render() {
+        const { selected, onSelected, ...props } = this.props;
+        return h('button', { ...props, onClick: () => this.OnClick() });
+      }
+    }
+    const Separator = () => h('hr', { className: 'ContextMenuSeparator' });
+    const nativeItem = (key, children) => h(MenuItem, { children }, key);
+    const playing = byName('PLAYING');
+    const backlog = byName('BACKLOG');
+    const playingId = firstOf('PLAYING');
+    const backlogId = firstOf('BACKLOG');
+    const extra = new StaticCollection('uc-test-context-menu', 'COLEÇÃO COMUM', [playingId, backlogId]);
+    cols.push(extra);
+    const props = {
+      menu: { Submenu, MenuItem, Separator },
+      submenuKey: 'Submenu',
+      rgCanAdd: [nativeItem('add-to-' + backlog.id, 'BACKLOG'), nativeItem('add-all-to-new', 'Nova coleção…')],
+      rgCanRemove: [nativeItem('remove-from-' + playing.id, 'PLAYING')],
+      addLabel: 'Adicionar a',
+      removeLabel: 'Remover de',
+    };
+    const open = (appids, overrides = {}) => mount(h(R.Fragment, {
+      children: H.ContextMenuItems({ ...props, ...overrides, apps: appids.map((appid) => ({ appid })) }),
+    }));
+    const row = (m, key) => m.div.querySelector(`.ss-ctx-item[data-status="${key}"]`);
+    const current = (m) => m.div.querySelector('.ss-ctx-label-value')?.textContent;
+    const checked = (m, key) => row(m, key)?.getAttribute('aria-checked');
+    const labels = (m) => [...m.div.querySelectorAll('header')].map((el) => el.textContent);
+
+    check('menu mantém o original sem seleção ou componentes nativos', H.ContextMenuItems({ ...props, apps: [] }) === undefined &&
+      H.ContextMenuItems({ ...props, apps: [ov(playingId)], menu: undefined }) === undefined);
+    let m = open([playingId]);
+    const names = [...m.div.querySelectorAll('.ss-ctx-name')].map((el) => el.textContent);
+    check('menu Status mostra os itens na ordem esperada', names.join('|') === [...STATUS_NAMES, 'Sem status'].join('|'), names.join(', '));
+    check('menu Status separa os quatro grupos e a opção Sem status', m.div.querySelectorAll('hr').length === 4);
+    check('linha Status mostra PLAYING e só o item atual tem check',
+      current(m) === 'PLAYING' && checked(m, 'playing') === 'true' && m.div.querySelectorAll('[aria-checked="true"]').length === 1);
+    check('menu Status exibe a contagem visível da coleção', row(m, 'playing')?.querySelector('.ss-ctx-count')?.textContent === String(playing.visibleApps.length));
+    check('menu esconde Adicionar a e Remover de quando só há coleções de status', labels(m).length === 1);
+    m.unmount();
+
+    m = open([playingId], {
+      rgCanAdd: [...props.rgCanAdd, nativeItem('add-to-' + extra.id, extra.displayName)],
+      rgCanRemove: [...props.rgCanRemove, nativeItem('remove-from-' + extra.id, extra.displayName)],
+    });
+    const native = [...m.div.querySelectorAll('section')].slice(1).map((el) => el.textContent);
+    check('Adicionar a e Remover de preservam somente coleções comuns', JSON.stringify(native) ===
+      JSON.stringify(['Adicionar aNova coleção…COLEÇÃO COMUM', 'Remover deCOLEÇÃO COMUM']), native.join(' | '));
+    m.unmount();
+
+    backlog.m_setAddedManually.add(playingId);
+    backlog.UpdateAllApps();
+    m = open([playingId]);
+    check('menu marca cada status em conflito', current(m) === 'Conflito' &&
+      row(m, 'playing')?.dataset.conflict === 'true' && row(m, 'backlog')?.dataset.conflict === 'true');
+    row(m, 'playing')?.click();
+    await wait();
+    check('escolher um status resolve o conflito', statusOf(playingId).join() === 'PLAYING');
+    m.unmount();
+
+    m = open([playingId, backlogId]);
+    check('seleção múltipla indica status parcial', current(m) === 'Vários' &&
+      checked(m, 'playing') === 'mixed' && checked(m, 'backlog') === 'mixed' && row(m, 'playing')?.title === '1 de 2 jogos');
+    row(m, 'completed')?.click();
+    await wait();
+    check('menu aplica o status escolhido a todos os jogos', [playingId, backlogId].every((id) => statusOf(id).join() === 'COMPLETED'));
+    check('menu mostra o check quando todos têm o mesmo status', current(m) === 'COMPLETED' && checked(m, 'completed') === 'true');
+    row(m, 'none')?.click();
+    await wait();
+    check('Sem status limpa todos os selecionados e ganha o check', [playingId, backlogId].every((id) => statusOf(id).length === 0) &&
+      current(m) === 'Nenhum' && checked(m, 'none') === 'true');
+    check('trocas de status preservam a coleção comum', [playingId, backlogId].every((id) => extra.apps.has(id)));
+    m.unmount();
+
+    m = open([playingId]);
+    row(m, 'playing')?.click();
+    await wait();
+    check('menu aplica status a um jogo sem status', statusOf(playingId).join() === 'PLAYING' && checked(m, 'playing') === 'true');
+    m.unmount();
+    cols.pop();
+  }
+
+  // =====================================================================
+  // testes de comportamento
+  // =====================================================================
+  async function runTests() {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    const H = hooks();
+    check('plugin exportou RowBadge e StatusPicker', !!H && typeof H.RowBadge === 'function' && typeof H.StatusPicker === 'function');
+    check('migração copia as preferências antigas para chaves novas', [
+      'enforce-exclusive', 'remembered-status-ids', 'collection-overrides',
+    ].every((name) => localStorage.getItem('save-state-steam:' + name) === localStorage.getItem('shelf-status:' + name) &&
+      localStorage.getItem('save-state-steam:' + name) !== null));
+    check('migração preserva as chaves antigas e as preferências já renomeadas',
+      localStorage.getItem('shelf-status:hide-adult') === 'true' && localStorage.getItem('save-state-steam:hide-adult') === 'false');
+
+    const earlyBadge = mount(h(H.RowBadge, { item: { appid: firstOf('PLAYING') } }));
+    check('steam inicializando: painel carrega sem acessar o getter prematuramente',
+      !!window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS[window.__PLUGIN_ID] && collectionReads === 0 &&
+      !earlyBadge.div.querySelector('.ss-badge'));
+    storageReady = true;
+    await wait(1600);
+    check('quando as coleções ficam prontas, o selo aparece sem reiniciar',
+      earlyBadge.div.querySelector('.ss-badge')?.dataset.status === 'playing');
+    earlyBadge.unmount();
+
+    // 1) dados reais: ninguém em dois status
+    const multi = Object.keys(D.apps).map(Number).filter((id) => statusOf(id).length > 1);
+    check('fixture inicial: nenhum jogo em 2+ status', multi.length === 0, `${multi.length} em conflito`);
+
+    // 2) selo: jogo com status mostra o código certo; sem status não renderiza nada
+    const playingId = firstOf('PLAYING');
+    let m = mount(h(H.RowBadge, { item: { appid: playingId } }));
+    await wait(); // deixa os efeitos (subscribe → start) rodarem: um erro ali sumiria com o selo
+    const badge = m.div.querySelector('.ss-badge');
+    check('selo aparece para jogo em PLAYING (e continua lá)', badge && badge.dataset.status === 'playing', badge ? badge.outerHTML : m.div.innerHTML || '(vazio)');
+    check('CSS injetado no documento', !!document.getElementById('save-state-steam-css'));
+    m.unmount();
+    const noneId = sortedLibrary().find((id) => statusOf(id).length === 0);
+    m = mount(h(H.RowBadge, { item: { appid: noneId } }));
+    check('jogo sem status não ganha selo', m.div.querySelector('.ss-badge') === null, D.apps[noneId].name);
+    m.unmount();
+    m = mount(h(H.RowBadge, { item: undefined }));
+    check('selo sem item não quebra', m.div.innerHTML === '');
+    m.unmount();
+
+    // 2b) seletor alinhado com os botões da Steam (CSS real da Steam, sem ajuda do harness)
+    m = mount(h('div', { className: C.right, children: hs('div', { className: C.buttons, children: [h(H.StatusPicker, { key: 'ss', overview: { appid: playingId } }), ...steamButtons()] }) }));
+    await wait();
+    const chipR = m.div.querySelector('.ss-chip').getBoundingClientRect();
+    const gearR = m.div.querySelector('[data-steam-button="gear"]').getBoundingClientRect();
+    const mid = (r) => r.top + r.height / 2;
+    check('seletor com a mesma altura dos botões da Steam', Math.abs(chipR.height - gearR.height) < 0.5, `${chipR.height} vs ${gearR.height}`);
+    check('seletor centralizado com os botões da Steam', Math.abs(mid(chipR) - mid(gearR)) < 0.5, `${mid(chipR)} vs ${mid(gearR)}`);
+    check('espaço até a engrenagem igual ao dos botões da Steam (10px)', Math.abs(gearR.left - chipR.right - 10) < 0.5, String(gearR.left - chipR.right));
+    m.unmount();
+
+    // 2c) selo é um ícone (svg), sem texto, e o CSS da linha da Steam não apaga a cor dele
+    m = mount(h(Row, { appid: playingId, installed: true }));
+    await wait();
+    const svg = m.div.querySelector('.ss-badge svg');
+    check('selo é um ícone svg', !!svg && m.div.querySelector('.ss-badge').textContent.trim() === '', m.div.innerHTML.slice(0, 160));
+    const playingRgb = 'rgb(155, 209, 60)'; // --ss-playing #9bd13c
+    const paths = svg ? [...svg.querySelectorAll('path')] : [];
+    const painted = paths.map((p) => { const cs = getComputedStyle(p); return cs.fill !== 'none' ? cs.fill : cs.stroke; });
+    check('ícone na linha da Steam usa a cor do status', painted.length > 0 && painted.every((c) => c === playingRgb), painted.join(' | '));
+    const br = m.div.querySelector('.ss-badge').getBoundingClientRect();
+    const sr = svg.getBoundingClientRect();
+    check('ícone ocupa o selo (sem tamanho/margem da Steam)', Math.abs(sr.width - br.width) < 0.5 && Math.abs(sr.left - br.left) < 0.5, `svg ${sr.width}@${sr.left} selo ${br.width}@${br.left}`);
+    m.unmount();
+
+    // 3) menu "Adicionar a" da Steam (AddApps) → status exclusivo
+    const backlogId = firstOf('BACKLOG');
+    const name = D.apps[backlogId].name;
+    byName('COMPLETED').AsDragDropCollection().AddApps([ov(backlogId)]);
+    await wait();
+    check('"Adicionar a COMPLETED" tira o jogo de BACKLOG', JSON.stringify(statusOf(backlogId)) === '["COMPLETED"]', `${name}: ${statusOf(backlogId).join('+')}`);
+    const addDesc = Object.getOwnPropertyDescriptor(byName('COMPLETED'), 'AddApps');
+    check('método na instância fica editável (gancho nosso, não a cópia travada da Steam)', !!addDesc && addDesc.writable && addDesc.configurable);
+
+    // 3b) método usado solto (sem this), como o bind da Steam permite
+    const detached = byName('ON HOLD').AsDragDropCollection().AddApps;
+    detached([ov(backlogId)]);
+    await wait();
+    check('AddApps solto ainda aplica o status exclusivo', JSON.stringify(statusOf(backlogId)) === '["ON HOLD"]', statusOf(backlogId).join('+'));
+    byName('COMPLETED').AsDragDropCollection().AddApps([ov(backlogId)]);
+    await wait();
+
+    // 3c) coleção usada antes do plugin carregar (método preso): não quebra nada
+    let threw = null;
+    try {
+      byName('DROPPED').AsDragDropCollection().AddApps([ov(backlogId)]);
+    } catch (e) {
+      threw = e;
+    }
+    await wait();
+    check('coleção usada antes do plugin carregar não dá erro', !threw && statusOf(backlogId).includes('DROPPED'), threw && String(threw));
+    byName('DROPPED').AsDragDropCollection().RemoveApps([ov(backlogId)]);
+    await wait();
+
+    // 4) Favoritos não é status: não mexe no status do jogo
+    byName('Favoritos') && window.collectionStore.GetCollection('favorite').AsDragDropCollection().AddApps([ov(backlogId)]);
+    await wait();
+    check('adicionar aos Favoritos mantém o status', JSON.stringify(statusOf(backlogId)) === '["COMPLETED"]', statusOf(backlogId).join('+'));
+    window.collectionStore.GetCollection('favorite').AsDragDropCollection().RemoveApps([ov(backlogId)]);
+
+    // 5) seletor: abrir, escolher PLAYING, depois "Sem status"
+    m = mount(h(H.StatusPicker, { overview: { appid: backlogId } }));
+    let chip = m.div.querySelector('.ss-chip');
+    check('seletor mostra o status atual', chip && chip.textContent.includes('COMPLETED'), chip && chip.textContent);
+    chip.click();
+    await wait();
+    let menu = document.querySelector('.ss-menu');
+    check('menu abre (via portal no body)', !!menu && menu.parentElement === document.body);
+    const items = [...document.querySelectorAll('.ss-menu-item')].map((b) => b.querySelector('.ss-menu-label').textContent);
+    check('menu lista os 9 status na ordem + "Sem status"', JSON.stringify(items) === JSON.stringify([...STATUS_NAMES, 'Sem status']), items.join(', '));
+    check('item atual vem marcado', document.querySelector('.ss-menu-item[aria-checked="true"] .ss-menu-label')?.textContent === 'COMPLETED');
+    [...document.querySelectorAll('.ss-menu-item')].find((b) => b.textContent.includes('PLAYING')).click();
+    await wait();
+    check('escolher PLAYING deixa só PLAYING', JSON.stringify(statusOf(backlogId)) === '["PLAYING"]', statusOf(backlogId).join('+'));
+    check('menu fecha depois de escolher', !document.querySelector('.ss-menu'));
+    chip = m.div.querySelector('.ss-chip');
+    check('chip atualiza para PLAYING', chip.dataset.status === 'playing' && chip.textContent.includes('PLAYING'));
+    chip.click();
+    await wait();
+    [...document.querySelectorAll('.ss-menu-item')].find((b) => b.textContent.includes('Sem status')).click();
+    await wait();
+    check('"Sem status" tira de todas as coleções de status', statusOf(backlogId).length === 0);
+    check('chip mostra "Sem status"', m.div.querySelector('.ss-chip').dataset.status === 'none');
+
+    // 6) teclado, com o simulador de controle da Steam ligado (ele engole Esc/Enter/setas)
+    const key = (k) => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    const focusedLabel = () => document.activeElement?.querySelector?.('.ss-menu-label')?.textContent;
+    m.div.querySelector('.ss-chip').click();
+    await wait(150);
+    check('simulador da Steam pausado com o menu aberto', (window.__kb.kbPaused.get(window) ?? 0) === 1);
+    const before = focusedLabel();
+    check('ao abrir, o foco vai para o item marcado', before === 'Sem status', String(before));
+    key('ArrowDown');
+    check('seta para baixo anda no menu', !!focusedLabel() && focusedLabel() !== before, `${before} → ${focusedLabel()}`);
+    key('Escape');
+    await wait();
+    check('Esc fecha o menu', !document.querySelector('.ss-menu'));
+    check('simulador da Steam volta ao normal depois de fechar', !window.__kb.kbPaused.has(window));
+    check('foco volta para o chip', document.activeElement === m.div.querySelector('.ss-chip'));
+    m.div.querySelector('.ss-chip').click();
+    await wait();
+    key('Home');
+    key('Enter');
+    await wait();
+    check('Home + Enter escolhe PLAYING', JSON.stringify(statusOf(backlogId)) === '["PLAYING"]', statusOf(backlogId).join('+'));
+    m.div.querySelector('.ss-chip').click();
+    await wait();
+    key('End');
+    key('Enter');
+    await wait();
+    check('End + Enter escolhe "Sem status"', statusOf(backlogId).length === 0, statusOf(backlogId).join('+'));
+    m.unmount();
+
+    // 7) conflito (exclusivo desligado) → selo "!" e seletor resolve
+    localStorage.setItem('save-state-steam:enforce-exclusive', 'false');
+    byName('BACKLOG').AsDragDropCollection().AddApps([ov(backlogId)]);
+    byName('TRASH').AsDragDropCollection().AddApps([ov(backlogId)]);
+    await wait();
+    check('com exclusivo desligado, o jogo fica em 2', statusOf(backlogId).length === 2, statusOf(backlogId).join('+'));
+    m = mount(h(H.RowBadge, { item: { appid: backlogId } }));
+    check('selo vira conflito "!"', m.div.querySelector('.ss-badge')?.dataset.status === 'conflict');
+    m.unmount();
+    localStorage.setItem('save-state-steam:enforce-exclusive', 'true');
+    m = mount(h(H.StatusPicker, { overview: { appid: backlogId } }));
+    check('chip mostra "Em mais de uma coleção"', m.div.querySelector('.ss-chip').dataset.status === 'conflict');
+    m.div.querySelector('.ss-chip').click();
+    await wait();
+    check('menu mostra o aviso de conflito', !!document.querySelector('.ss-menu-note'));
+    check('membros do conflito marcados', document.querySelectorAll('.ss-menu-item[data-member="true"]').length === 2);
+    [...document.querySelectorAll('.ss-menu-item')].find((b) => b.textContent.includes('BACKLOG')).click();
+    await wait();
+    check('escolher resolve o conflito', JSON.stringify(statusOf(backlogId)) === '["BACKLOG"]', statusOf(backlogId).join('+'));
+    m.unmount();
+
+    // 8) coleção nova (não-status) não interfere; ligada nas configurações vira status com cor própria
+    const extra = new StaticCollection('uc-test-multi', 'MULTIPLAYER', []);
+    cols.push(extra);
+    extra.AddApps([ov(backlogId)]);
+    await wait();
+    check('coleção comum (MULTIPLAYER) não tira o status', JSON.stringify(statusOf(backlogId)) === '["BACKLOG"]');
+    localStorage.setItem('save-state-steam:collection-overrides', JSON.stringify({ 'uc-test-multi': true }));
+    await wait(1700); // espera a checagem periódica perceber a mudança
+    m = mount(h(H.RowBadge, { item: { appid: backlogId } }));
+    check('ligada como status, vira conflito com BACKLOG', m.div.querySelector('.ss-badge')?.dataset.status === 'conflict');
+    m.unmount();
+    localStorage.removeItem('save-state-steam:collection-overrides');
+    extra.RemoveApps([ov(backlogId)]);
+    cols.pop();
+    await wait(1700);
+
+    // 9) renomear: MAYBE → WISHLIST continua status (com cor/código do nome novo); voltar o nome volta o visual
+    const maybe = byName('MAYBE');
+    const maybeApp = firstOf('MAYBE');
+    const badgeOf = (id) => {
+      const mm = mount(h(H.RowBadge, { item: { appid: id } }));
+      const b = mm.div.querySelector('.ss-badge');
+      const r = b ? { status: b.dataset.status, code: b.dataset.code } : null;
+      mm.unmount();
+      return r;
+    };
+    maybe.m_strName = 'WISHLIST';
+    await wait(1700);
+    let bb = badgeOf(maybeApp);
+    check('renomear MAYBE → WISHLIST mantém como status', bb && bb.status === 'custom' && bb.code === 'WI', JSON.stringify(bb));
+    m = mount(h(H.StatusPicker, { overview: { appid: maybeApp } }));
+    m.div.querySelector('.ss-chip').click();
+    await wait();
+    const labels = [...document.querySelectorAll('.ss-menu-label')].map((x) => x.textContent);
+    check('WISHLIST aparece no menu (no fim, antes de "Sem status")', labels[labels.length - 2] === 'WISHLIST', labels.join(', '));
+    m.unmount();
+    maybe.m_strName = 'MAYBE';
+    await wait(1700);
+    bb = badgeOf(maybeApp);
+    check('voltar o nome volta o visual de MAYBE', bb && bb.status === 'maybe', JSON.stringify(bb));
+
+    // 10) apagar uma coleção de status: some do menu e os jogos ficam sem selo
+    const retired = byName('RETIRED');
+    const retiredApp = firstOf('RETIRED');
+    cols.splice(cols.indexOf(retired), 1);
+    await wait(1700);
+    check('apagar RETIRED tira o selo dos jogos dela', badgeOf(retiredApp) === null);
+    m = mount(h(H.StatusPicker, { overview: { appid: retiredApp } }));
+    m.div.querySelector('.ss-chip').click();
+    await wait();
+    check('RETIRED some do menu', ![...document.querySelectorAll('.ss-menu-label')].some((x) => x.textContent === 'RETIRED'));
+    m.unmount();
+
+    // 11) criar de novo com nome conhecido (id novo, outro jeito de escrever) → vira status sozinha
+    const reborn = new StaticCollection('uc-test-reborn', 'Retired', [retiredApp]);
+    cols.push(reborn);
+    await wait(1700);
+    bb = badgeOf(retiredApp);
+    check('criar "Retired" de novo já vira status RT', bb && bb.status === 'retired' && bb.code === 'RT', JSON.stringify(bb));
+    cols.pop();
+    cols.push(retired);
+    await wait(1700);
+
+    // 12) esconder jogos adultos (botão nas configurações do plugin)
+    const isAdultData = (id) => (D.apps[id].cd || []).some((d) => d === 3 || d === 4);
+    const adultIds = Object.keys(D.apps).map(Number).filter(isAdultData);
+    check('fixture tem jogos com descritores adultos e leves', adultIds.length > 0, `${adultIds.length} jogos`);
+    const notAdultButMild = Object.keys(D.apps).map(Number).filter((id) => !isAdultData(id) && (D.apps[id].cd || []).includes(1));
+    const hiddenCol = window.collectionStore.GetCollection('hidden');
+    const colWithAdult = cols.find((c) => c.id !== 'hidden' && c.allApps.some((o) => isAdultData(o.appid) && !hiddenCol?.apps.has(o.appid)));
+    const adultId = colWithAdult && colWithAdult.allApps.map((o) => o.appid).find((id) => isAdultData(id) && !hiddenCol?.apps.has(id));
+    const visibleIds = (c) => c.visibleApps.map((o) => o.appid);
+    const adultOnly = cols.find((c) => c.id !== 'hidden' && c.allApps.length > 0 && c.allApps.every((o) => isAdultData(o.appid)));
+    const adultOnlyBefore = adultOnly?.visibleApps.length;
+    check('antes: o jogo adulto aparece na coleção', !!adultId && visibleIds(colWithAdult).includes(adultId), colWithAdult ? `${D.apps[adultId]?.name} em ${colWithAdult.displayName}` : 'nenhuma coleção com jogo adulto');
+
+    const panel = window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS[window.__PLUGIN_ID];
+    check('painel de configurações se chama "Save State for Steam"', panel?.title === 'Save State for Steam', String(panel?.title));
+    m = mount(panel.content);
+    await wait();
+    const adultField = [...m.div.querySelectorAll('div')].find((d) => d.firstChild?.textContent === 'Esconder jogos adultos')?.parentElement;
+    const adultToggle = adultField?.querySelector('[data-toggle]');
+    check('botão "Esconder jogos adultos" nas configurações, desligado de início', adultToggle?.dataset.toggle === 'false', adultField ? adultField.textContent.slice(0, 80) : '(não achei)');
+    const visibleAdultCount = adultIds.length; // todos os jogos do harness estão visíveis na lista
+    check('configurações mostram quantos jogos adultos há', adultField?.textContent.includes(`${visibleAdultCount} jogo`), adultField?.textContent);
+
+    const uiBefore = ui.counts[colWithAdult.id];
+    const hiddenBefore = JSON.stringify([...(hiddenCol?.m_setAddedManually || [])]);
+    const savesBefore = saves.length;
+    adultToggle.click();
+    await wait();
+    check('ligar esconde o jogo adulto da coleção', !visibleIds(colWithAdult).includes(adultId), D.apps[adultId].name);
+    const adultsInCol = colWithAdult.allApps.filter((o) => isAdultData(o.appid) && !hiddenCol?.apps.has(o.appid)).length;
+    check('a lista que já estava na tela atualiza sozinha (sem reiniciar)', ui.counts[colWithAdult.id] === uiBefore - adultsInCol, `${uiBefore} → ${ui.counts[colWithAdult.id]} (−${adultsInCol} esperados)`);
+    check('cabeçalho mostra um número só, sem total velho ("42/46")', ui.headers[colWithAdult.id] === `(${uiBefore - adultsInCol})`, ui.headers[colWithAdult.id]);
+    check('jogos com só "alguma nudez" (The Witcher e afins) continuam', notAdultButMild.every((id) => !ov(id).BIsAppBlocked()), `${notAdultButMild.length} jogos`);
+    const otherIds = colWithAdult.allApps.map((o) => o.appid).filter((id) => !isAdultData(id) && !hiddenCol?.apps.has(id));
+    check('jogos comuns da mesma coleção continuam', otherIds.every((id) => visibleIds(colWithAdult).includes(id)), `${otherIds.length} jogos`);
+    check('o jogo continua na coleção (nada gravado)', colWithAdult.apps.has(adultId) && saves.length === savesBefore, `saves ${savesBefore} → ${saves.length}`);
+    check('pasta Ocultos não muda', JSON.stringify([...(hiddenCol?.m_setAddedManually || [])]) === hiddenBefore);
+    check('escolha fica salva neste PC', localStorage.getItem('save-state-steam:hide-adult') === 'true');
+    check('botão aparece ligado', adultField.querySelector('[data-toggle]')?.dataset.toggle === 'true');
+
+    const listBtn = m.div.querySelector('[data-dialog-button]');
+    check('lista dos jogos começa fechada', !!listBtn && !m.div.textContent.includes(D.apps[adultId].name), listBtn ? listBtn.textContent : '(sem botão)');
+    listBtn?.click();
+    await wait();
+    check('"Mostrar lista" mostra os nomes', m.div.textContent.includes(D.apps[adultId].name));
+
+    adultField.querySelector('[data-toggle]').click();
+    await wait();
+    check('desligar mostra o jogo de novo', visibleIds(colWithAdult).includes(adultId));
+    check('uma coleção inteiramente filtrada também volta a mostrar seus jogos',
+      adultOnlyBefore > 0 && adultOnly.visibleApps.length === adultOnlyBefore);
+    check('a lista na tela volta ao número de antes', ui.counts[colWithAdult.id] === uiBefore, `${ui.counts[colWithAdult.id]} vs ${uiBefore}`);
+    check('cabeçalho volta a um número só ("46/42" foi o bug)', ui.headers[colWithAdult.id] === `(${uiBefore})`, ui.headers[colWithAdult.id]);
+    const mismatched = cols.filter((c) => /\//.test(ui.headers[c.id])).map((c) => `${c.displayName} ${ui.headers[c.id]}`);
+    check('nenhuma coleção com total velho no cabeçalho', mismatched.length === 0, mismatched.join(', '));
+    m.unmount();
+
+    await testContextMenu(check, H);
+
+    // Simula uma sincronização que troca membros sem passar pelos métodos interceptados.
+    const playing = byName('PLAYING');
+    const oldMember = firstOf('PLAYING');
+    const newMember = sortedLibrary().find((id) => statusOf(id).length === 0);
+    const count = playing.apps.size;
+    m = mount(hs(R.Fragment, {
+      children: [
+        h('div', { id: 'old-member', children: h(H.RowBadge, { item: ov(oldMember) }) }),
+        h('div', { id: 'new-member', children: h(H.RowBadge, { item: ov(newMember) }) }),
+      ],
+    }));
+    const oldBadge = m.div.querySelector('#old-member .ss-badge');
+    playing.m_setAddedManually.delete(oldMember);
+    playing.m_setAddedManually.add(newMember);
+    playing.UpdateAllApps();
+    await wait(1700);
+    check('sincronização com a mesma contagem atualiza os selos já montados',
+      !!oldBadge && playing.apps.size === count && !m.div.querySelector('#old-member .ss-badge') &&
+      m.div.querySelector('#new-member .ss-badge')?.dataset.status === 'playing');
+    m.unmount();
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
+  // =====================================================================
+  // tela para screenshot
+  // =====================================================================
+  const C = {
+    row: 'h-row', installed: 'is-installed', uninstalled: 'is-uninstalled', selected: 'is-selected',
+    hover: 'is-hovered', entry: 'h-entry', icon: 'h-row-icon', labels: 'h-labels',
+    name: 'h-name', progress: 'h-progress', status: 'h-native-status',
+    playBar: 'h-playbar', inner: 'h-playbar-inner', pbRow: 'h-playbar-row', right: 'h-right', buttons: 'h-actions',
+    menuBtn: 'h-action',
+  };
+
+  // Fixture dos botões nativos com as dimensões esperadas pela integração.
+  const GLYPHS = {
+    gear: 'M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zm6 3.6V7.2l-1.7-.4-.5-1.2.9-1.5-1.1-1.1-1.5.9-1.2-.5L8.8 1.7H7.2l-.4 1.7-1.2.5-1.5-.9L3 4.1l.9 1.5-.5 1.2-1.7.4v1.6l1.7.4.5 1.2-.9 1.5L4.1 13l1.5-.9 1.2.5.4 1.7h1.6l.4-1.7 1.2-.5 1.5.9 1.1-1.1-.9-1.5.5-1.2z',
+    info: 'M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM7.2 7h1.6v4.8H7.2zm0-2.6h1.6V6H7.2z',
+    heart: 'M8 14 2.6 8.7A3.3 3.3 0 0 1 8 4.4a3.3 3.3 0 0 1 5.4 4.3z',
+  };
+  const steamButton = (key) =>
+    h('div', {
+      key,
+      className: C.menuBtn,
+      'data-steam-button': key,
+      children: h('svg', { viewBox: '0 0 16 16', width: 18, height: 18, fill: '#dcdedf', children: h('path', { d: GLYPHS[key] }) }),
+    });
+  const steamButtons = () => ['gear', 'info', 'heart'].map(steamButton);
+
+  function Row({ appid, selected, hover, installed }) {
+    const H = hooks();
+    const a = D.apps[appid];
+    return h('div', {
+      className: [C.row, installed ? C.installed : C.uninstalled, selected && C.selected, hover && C.hover].filter(Boolean).join(' '),
+      children: hs('div', {
+        className: C.entry,
+        children: [
+          h('div', { className: C.icon, style: { '--fixture-hue': (appid * 77) % 360 } }),
+          hs('div', { className: C.labels, children: [h('div', { className: C.name, children: h('span', { children: a.name }) }), h('div', { className: C.progress })] }),
+          h('div', { className: C.status }),
+          h(H.RowBadge, { item: { appid } }), // ← o que o patch 1 insere
+        ],
+      }),
+    });
+  }
+
+  function Screen({ rows, selectedId }) {
+    const H = hooks();
+    const a = D.apps[selectedId];
+    return hs('div', {
+      className: 'h-app',
+      children: [
+        hs('div', {
+          className: 'h-side',
+          children: [h('div', { className: 'h-search', children: 'Buscar jogos' }), hs('div', { className: 'h-head', children: ['Biblioteca ', h('span', { children: `(${Object.keys(D.apps).length})` })] }),
+            ...rows.map((id, i) => h(Row, { key: id, appid: id, selected: id === selectedId, hover: i === 3, installed: i % 3 !== 1 }))],
+        }),
+        hs('div', {
+          className: 'h-main',
+          children: [
+            h('div', { className: 'h-hero', children: h('h1', { children: a.name }) }),
+            h('div', {
+              style: { position: 'relative', height: 80 },
+              children: h('div', {
+                className: C.playBar,
+                children: h('div', {
+                  className: C.inner,
+                  style: { height: 80, display: 'flex', alignItems: 'center', padding: '0 24px' },
+                  children: hs('div', {
+                    className: C.pbRow,
+                    style: { display: 'flex', alignItems: 'center', width: '100%' },
+                    children: [
+                      hs('div', { className: 'h-play', children: ['▶', ' JOGAR'] }),
+                      hs('div', { className: 'h-stat', children: ['Última vez', h('b', { children: 'Hoje' })] }),
+                      hs('div', { className: 'h-stat', children: ['Tempo de jogo', h('b', { children: '12,4 horas' })] }),
+                      h('div', {
+                        className: C.right,
+                        style: { marginInlineStart: 'auto' },
+                        // como no sp.js: o patch 2 põe o seletor como 1º filho do AppButtonsContainer (sem estilo extra)
+                        children: hs('div', {
+                          className: C.buttons,
+                          children: [h(H.StatusPicker, { key: 'ss', overview: { appid: selectedId } }), ...steamButtons()],
+                        }),
+                      }),
+                    ],
+                  }),
+                }),
+              }),
+            }),
+          ],
+        }),
+      ],
+    });
+  }
+
+  function pickRows() {
+    // janela de 30 jogos em ordem alfabética com a maior variedade de status
+    const lib = sortedLibrary();
+    let best = 0;
+    let bestScore = -1;
+    for (let i = 0; i + 30 <= lib.length; i += 3) {
+      const win = lib.slice(i, i + 30);
+      const kinds = new Set(win.flatMap(statusOf));
+      const tagged = win.filter((id) => statusOf(id).length).length;
+      const score = kinds.size * 10 + Math.min(tagged, 14);
+      if (score > bestScore) { bestScore = score; best = i; }
+    }
+    return lib.slice(best, best + 30);
+  }
+
+  async function renderVisual(conflict) {
+    document.getElementById('results').remove();
+    const rows = pickRows();
+    let selectedId = rows.find((id) => statusOf(id)[0] === 'ON HOLD') || rows.find((id) => statusOf(id).length) || rows[0];
+    if (conflict) {
+      // só na simulação: coloca o jogo selecionado em mais uma coleção, sem passar pelo AddApps
+      const other = byName(statusOf(selectedId)[0] === 'BACKLOG' ? 'TRASH' : 'BACKLOG');
+      other.m_setAddedManually.add(selectedId);
+      other.UpdateAllApps();
+    }
+    const root = RDC.createRoot(document.getElementById('root'));
+    RD.flushSync(() => root.render(h(Screen, { rows, selectedId })));
+    await wait(50);
+    document.querySelector('.ss-chip')?.click();
+  }
+
+  window.__harnessMain = function () {
+    const mode = location.hash.slice(1) || 'test';
+    setTimeout(() => {
+      if (mode === 'test') runTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else renderVisual(mode === 'conflict');
+    }, 100);
+  };
+  if (location.hash === '#test') {
+    storageReady = false;
+    localStorage.setItem('shelf-status:enforce-exclusive', 'true');
+    localStorage.setItem('shelf-status:remembered-status-ids', '["test-legacy"]');
+    localStorage.setItem('shelf-status:collection-overrides', '{"test-legacy":false}');
+    localStorage.setItem('shelf-status:hide-adult', 'true');
+    localStorage.setItem('save-state-steam:hide-adult', 'false');
+  }
+})();

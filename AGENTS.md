@@ -1,0 +1,33 @@
+# Working in this repository
+
+These instructions apply to contributors using any editor, coding assistant, or model. The source of truth is the checked-in code and documentation. The development loop requires no AI-specific tooling, accounts, or credentials.
+
+## First run
+
+- Use Node.js 24 on Windows or Linux x64.
+- Run `npm ci`, then `npx playwright install chromium --only-shell` and `npm run verify`. On Linux, add `--with-deps` to the browser install if host libraries are missing.
+- Start with [Architecture](docs/architecture.md) when touching Steam integration. [Contributing](CONTRIBUTING.md) has the manual verification procedure.
+
+## Where to work
+
+| Area | Entry points |
+| --- | --- |
+| Native Steam hooks | `backend/main.lua`, `frontend/index.tsx` |
+| Status membership, synchronization, and cache | `frontend/collections.ts` |
+| Browser preferences and legacy migration | `frontend/preferences.ts` |
+| Picker, badges, and right-click menu | `frontend/components.tsx`, `frontend/context-menu.tsx`, `frontend/save-state-steam.css` |
+| Adult filtering and the settings panel | `frontend/adult-filter.ts`, `frontend/settings.tsx` |
+| Reproduction and behavior checks | `test/harness-runtime.js`, `test/fixtures/library.js` |
+
+## Integration invariants
+
+- Read collection getters through the readiness check. The store object can exist before the data that its getters dereference.
+- Keep Steam responsible for collection writes and cloud synchronization. Use the existing collection methods and keep common collections independent of status changes.
+- Preserve the native menu fallback, individual error boundaries, and idempotent method hooks. Recheck the installed client with `npm run check-patches -- "<Steam folder>"` when changing the Lua patches.
+- Keep the collection index and its invalidation together. A sync can replace members without changing the count. Add a focused regression case to the fixture suite when changing that behavior.
+- Keep `millennium.toml` as the source for the package ID. The old storage prefix remains only for migration and its tests. Preserve current preferences when migrating.
+- Edit the CSS source and regenerate it through the scripts. Keep Steam files, live-library exports, browser profiles, bundles, and screenshots captured from personal accounts out of Git.
+
+## Reporting verification
+
+Use `npm run verify` for every change affecting runtime behavior. Record any Steam build used for an optional live smoke test. The default suite builds and runs the extension with synthetic data and has no effect on the installed client. A live installation is an explicit step.
