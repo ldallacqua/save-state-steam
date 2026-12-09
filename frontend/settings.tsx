@@ -42,10 +42,10 @@ import {
   subscribeDiagnostics,
   summarize,
   type Tone,
-  WAITING_TIP,
 } from './diagnostics';
+import { strings } from './localization';
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const { common, guide: guideText, settings: text } = strings;
 
 // O painel fica numa janela da Steam sem o nosso CSS: injeta ao montar.
 const styleRef = (el: HTMLElement | null) => ensureStyles(el?.ownerDocument);
@@ -60,37 +60,25 @@ const CONFLICTS_SHOWN = 5;
 // =====================================================================
 // Sugestão de uso: para quem não sabe por onde começar. Cada um organiza como quiser.
 // =====================================================================
-const GUIDE: { key: string; name: string; text: string }[] = [
-  { key: 'playing', name: 'PLAYING', text: 'está jogando agora.' },
-  { key: 'on-hold', name: 'ON HOLD', text: 'começou e quer voltar para terminar. Com as opções automáticas acima, o jogo pode entrar e sair sozinho.' },
-  { key: 'backlog', name: 'BACKLOG', text: 'quer jogar e ainda não começou.' },
-  { key: 'maybe', name: 'MAYBE', text: 'ainda não decidiu se vai jogar.' },
-  { key: 'played', name: 'PLAYED', text: 'jogou e não tem uma meta pendente. Vale para jogos sem fim, multiplayer e jogos como serviço.' },
-  { key: 'completed', name: 'COMPLETED', text: 'terminou.' },
-  { key: 'dropped', name: 'DROPPED', text: 'jogou e largou. Dá para voltar quando quiser.' },
-  { key: 'trash', name: 'TRASH', text: 'não vai jogar.' },
-];
+const GUIDE = ['playing', 'on-hold', 'backlog', 'maybe', 'played', 'completed', 'dropped', 'trash'] as const;
 
 function StatusGuide() {
   return (
     <div className="ss-guide">
-      <p>Uma sugestão para começar. Use os nomes e as coleções que fizerem sentido para você.</p>
+      <p>{guideText.intro}</p>
       <ul>
-        {GUIDE.map((g) => (
-          <li key={g.key} className="ss-guide-row" data-status={g.key}>
+        {GUIDE.map((key) => (
+          <li key={key} className="ss-guide-row" data-status={key}>
             <span className="ss-set-icon" aria-hidden="true">
-              <StatusIcon status={g.key} />
+              <StatusIcon status={key} />
             </span>
             <span>
-              <strong>{g.name}</strong>: {g.text}
+              <strong>{key.replace('-', ' ').toUpperCase()}</strong>: {guideText[key]}
             </span>
           </li>
         ))}
       </ul>
-      <p>
-        Quem já usa TO REPLAY ou RETIRED pode continuar usando. Para o que não é uma etapa, como co-op ou “quero
-        rejogar”, use uma coleção comum: ela convive com qualquer status.
-      </p>
+      <p>{guideText.collections}</p>
     </div>
   );
 }
@@ -115,20 +103,20 @@ function CollectionsSection() {
 
   return (
     <Field
-      label="Coleções de status"
+      label={text.collections}
       childrenLayout="below"
       description={
         <div>
-          Coleções com os nomes padrão já vêm ligadas e continuam ligadas se você renomear.
+          {text.collectionsDescription}
           <button type="button" className="ss-set-link" aria-expanded={showGuide} onClick={() => setGuide(!showGuide)}>
-            {showGuide ? 'Ocultar a sugestão' : 'Como usar cada status'}
+            {showGuide ? text.hideGuide : text.showGuide}
           </button>
           {showGuide && <StatusGuide />}
         </div>
       }
     >
       <div ref={styleRef} className="ss-set">
-        {rows.length === 0 && <div className="ss-set-empty">Nenhuma coleção ainda. Crie na Biblioteca da Steam.</div>}
+        {rows.length === 0 && <div className="ss-set-empty">{text.noCollections}</div>}
         {rows.map(({ c, byDefault, on, info }) => {
           const n = countOf(c);
           return (
@@ -144,7 +132,7 @@ function CollectionsSection() {
               </span>
               <span className="ss-set-title">
                 <span className="ss-set-name" title={c.displayName}>{c.displayName}</span>
-                <span className="ss-set-count" title={plural(n, 'jogo', 'jogos')}>({n})</span>
+                <span className="ss-set-count" title={common.gameCount(n)}>({n})</span>
               </span>
               <Toggle value={on} onChange={(v) => setOverride(c.id, v === byDefault ? null : v)} />
             </div>
@@ -152,15 +140,14 @@ function CollectionsSection() {
         })}
         {conflicts.length > 0 && (
           <div className="ss-set-note" role="note">
-            <strong>{plural(conflicts.length, 'jogo está', 'jogos estão')} em mais de um status.</strong> Escolha um no seletor
-            ou no menu Status.
+            <strong>{text.conflicts(conflicts.length)}</strong> {text.resolveConflicts}
             <ul>
               {conflicts.slice(0, CONFLICTS_SHOWN).map((g) => (
                 <li key={g.appid}>
                   {g.name} <span>({g.statuses.join(' + ')})</span>
                 </li>
               ))}
-              {conflicts.length > CONFLICTS_SHOWN && <li>e mais {conflicts.length - CONFLICTS_SHOWN}</li>}
+              {conflicts.length > CONFLICTS_SHOWN && <li>{text.more(conflicts.length - CONFLICTS_SHOWN)}</li>}
             </ul>
           </div>
         )}
@@ -178,24 +165,24 @@ function AutoPlaySection() {
   const on = getAutoPlay();
   const { moved } = getAutoPlayState();
   const name = playing?.name ?? 'PLAYING';
-  const stays = [completed?.name, played?.name].filter(Boolean);
+  const stays = [completed?.name, played?.name].filter((name): name is string => !!name);
 
   const description = !playing ? (
-    'Precisa da coleção PLAYING como status.'
+    text.launchRequiresPlaying
   ) : (
     <div>
-      Ao abrir um jogo, ele vai para {playing.name}, mesmo sem status.
-      {stays.length > 0 && <> Jogos em {stays.join(' ou ')} mantêm o status.</>}
+      {text.launchDescription(playing.name)}
+      {stays.length > 0 && <> {text.keepsStatus(stays)}</>}
       {on && moved > 0 && (
         <div className="ss-set-moved">
-          Nesta sessão: {plural(moved, 'jogo foi', 'jogos foram')} para {playing.name}.
+          {text.movedThisSession(moved, playing.name)}
         </div>
       )}
     </div>
   );
 
   return (
-    <Field label={`Mover para ${name} ao abrir`} description={description}>
+    <Field label={text.moveOnLaunch(name)} description={description}>
       <Toggle value={on} disabled={!playing && !on} onChange={setAutoPlay} />
     </Field>
   );
@@ -211,25 +198,25 @@ function AutoHoldSection() {
   const { moved } = getAutoHoldState();
   const returns = getAutoPlay();
   const choices: number[] = AUTO_HOLD_DAYS.includes(days as (typeof AUTO_HOLD_DAYS)[number]) || !days ? [...AUTO_HOLD_DAYS] : [...AUTO_HOLD_DAYS, days].sort((a, b) => a - b);
-  const options = [{ data: 0, label: 'Desligado' }, ...choices.map((d) => ({ data: d, label: `${d} dias` }))];
+  const options = [{ data: 0, label: common.off }, ...choices.map((d) => ({ data: d, label: common.days(d) }))];
 
   const description =
     !playing || !hold ? (
-      'Precisa das coleções PLAYING e ON HOLD como status.'
+      text.pauseRequiresCollections
     ) : (
       <div>
-        Se um jogo ficar o tempo escolhido sem ser aberto, sai de {playing.name} e vai para {hold.name}.{' '}
-        {returns ? `Quando você abre de novo, ele volta para ${playing.name}.` : 'Ligue a opção acima para o jogo voltar sozinho quando você abrir.'}
+        {text.pauseDescription(playing.name, hold.name)}{' '}
+        {returns ? text.resumeOnLaunch(playing.name) : text.enableResume}
         {days > 0 && moved > 0 && (
           <div className="ss-set-moved">
-            Nesta sessão: {plural(moved, 'jogo foi', 'jogos foram')} para {hold.name}.
+            {text.movedThisSession(moved, hold.name)}
           </div>
         )}
       </div>
     );
 
   return (
-    <Field label="Pausar jogos parados" childrenLayout="below" description={description}>
+    <Field label={text.pause} childrenLayout="below" description={description}>
       <Dropdown
         rgOptions={options}
         selectedOption={days}
@@ -249,19 +236,19 @@ function AdultSection() {
   const available = isAdultFilterAvailable();
 
   const description = !available ? (
-    'Não deu para ligar nesta versão da Steam.'
+    text.adultUnavailable
   ) : (
     <div ref={styleRef}>
-      Esconde da Biblioteca os jogos com conteúdo sexual adulto ou nudez frequente. Não mexe nas coleções e vale só neste PC.
+      {text.adultDescription}
       {games.length === 0 ? (
-        ' Nenhum jogo assim na sua biblioteca.'
+        <> {text.noAdultGames}</>
       ) : (
         <button type="button" className="ss-set-link" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
-          {showList ? 'Ocultar a lista' : games.length === 1 ? 'Ver o jogo' : `Ver os ${games.length} jogos`}
+          {showList ? text.hideAdultList : text.showAdultList(games.length)}
         </button>
       )}
       {showList && games.length > 0 && (
-        <ul className="ss-set-games" aria-label="Jogos adultos na sua biblioteca">
+        <ul className="ss-set-games" aria-label={text.adultList}>
           {games.map((g) => (
             <li key={g.appid}>{g.name}</li>
           ))}
@@ -271,7 +258,7 @@ function AdultSection() {
   );
 
   return (
-    <Field label="Esconder jogos adultos" description={description}>
+    <Field label={text.hideAdult} description={description}>
       <Toggle value={isHidingAdult()} disabled={!available} onChange={setHideAdult} />
     </Field>
   );
@@ -329,16 +316,16 @@ function DiagnosticsSection() {
     <div>
       <div role="status">
         {copy === 'copied'
-          ? 'Copiado. Cole ao relatar o problema no GitHub do projeto.'
+          ? text.copied
           : copy === 'failed'
-            ? 'Não deu para copiar. Selecione o texto abaixo e copie com Ctrl+C.'
-            : 'Se algo sumir depois de uma atualização da Steam, envie o relatório no GitHub do projeto. Ele não inclui a lista de jogos nem os nomes das suas coleções.'}
+            ? text.copyFailed
+            : text.reportDescription}
       </div>
       {copy === 'failed' && (
         <pre
           className="ss-diag-report"
           tabIndex={0}
-          aria-label="Relatório de diagnóstico"
+          aria-label={text.report}
           onMouseDown={keepMouseSelection}
           onFocus={selectAll}
         >
@@ -349,15 +336,15 @@ function DiagnosticsSection() {
   );
 
   return (
-    <Field label="Diagnóstico" childrenLayout="below" description={reportDescription}>
+    <Field label={text.diagnostics} childrenLayout="below" description={reportDescription}>
       <div ref={styleRef} className="ss-diag">
         <div className="ss-diag-head">
           <DiagStatus tone={summary.tone}>{summary.text}</DiagStatus>
           <button type="button" className="ss-set-link" aria-expanded={open} onClick={() => setExpanded(!open)}>
-            {open ? 'Ocultar' : 'Detalhes'}
+            {open ? text.hideDetails : text.details}
           </button>
         </div>
-        {checks.some((c) => c.tone === 'waiting') && <p className="ss-diag-tip">{WAITING_TIP}</p>}
+        {checks.some((c) => c.tone === 'waiting') && <p className="ss-diag-tip">{strings.diagnostics.waitingTip}</p>}
         {open && (
           <ul className="ss-diag-list">
             {checks.map((c) => (
@@ -371,7 +358,7 @@ function DiagnosticsSection() {
         )}
         {/* inline: o CSS dos botões da Steam ganharia de uma classe nossa */}
         <DialogButton style={{ width: '100%', minWidth: 0, marginTop: 10 }} disabled={!report} onClick={onCopy}>
-          Copiar relatório
+          {text.copyReport}
         </DialogButton>
       </div>
     </Field>
@@ -383,7 +370,7 @@ export function SettingsPanel() {
 
   return (
     <>
-      <Field label="Status exclusivo" description="Ao entrar numa coleção de status, o jogo sai das outras.">
+      <Field label={text.exclusive} description={text.exclusiveDescription}>
         <Toggle value={isExclusiveEnforced()} onChange={setExclusiveEnforced} />
       </Field>
       <AutoPlaySection />

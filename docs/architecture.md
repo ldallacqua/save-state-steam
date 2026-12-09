@@ -38,6 +38,8 @@ Moves go through the same collection methods as the picker, so Steam still persi
 
 ## Preferences and adult filtering
 
+The frontend selects English or Brazilian Portuguese from the Steam client language in SharedJSContext at startup. English is the fallback. The translation catalogs cover interface and diagnostic report text. Collection names still come from Steam.
+
 Preferences live under `save-state-steam:` in the Steam browser profile. `frontend/preferences.ts` copies legacy values only when the corresponding current preference is absent.
 
 The optional adult filter uses Steam content descriptors and refreshes visibility in its Library UI. The filter leaves the stored memberships and Hidden collection intact. Its visibility scope is limited to Library surfaces that use the intercepted Steam check.

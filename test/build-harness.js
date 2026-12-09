@@ -21,11 +21,12 @@ const runtime = fs.readFileSync(path.join(__dirname, 'harness-runtime.js'), 'utf
 const bundle = fs.readFileSync(path.join(root, 'dist', 'frontend.bundle.js'), 'utf8');
 const data = JSON.stringify(fixture).replace(/</g, '\\u003c');
 const html = `<!doctype html>
-<html lang="pt-BR">
+<html>
 <head><meta charset="utf-8"><title>Save State for Steam · test harness</title><style>${css}</style></head>
 <body><div id="root"></div><pre id="results"></pre>
 <script>
   var process = { env: { NODE_ENV: 'production' } };
+  document.documentElement.lang = navigator.language;
   (function () {
     const definitions = {${registry}};
     const cache = {};

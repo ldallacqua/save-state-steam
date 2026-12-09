@@ -155,7 +155,7 @@
 /* etiqueta de texto (não depende de cor): o jogo está nesta coleção agora */
 .ss-menu-item[data-member="true"] .ss-menu-label { flex: 0 1 auto; }
 .ss-menu-item[data-member="true"] .ss-menu-label::after {
-  content: "ATUAL"; display: inline-block; margin-left: 8px; padding: 2px 5px; vertical-align: 1px; border-radius: 3px;
+  content: attr(data-member-label); display: inline-block; margin-left: 8px; padding: 2px 5px; vertical-align: 1px; border-radius: 3px;
   font: 700 9px/1 var(--ss-font); letter-spacing: .08em; color: var(--ss-conflict-fg);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ss-conflict) 70%, transparent);
 }

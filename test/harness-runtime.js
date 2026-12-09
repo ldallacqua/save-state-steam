@@ -321,7 +321,7 @@
   const fieldOf = (root, label) =>
     [...root.querySelectorAll('[data-field]')].find((f) => f.querySelector('[data-field-label]')?.textContent === label);
   // Diagnóstico: um card só. O resumo fica no topo; as linhas aparecem em "Detalhes".
-  const diagCard = (root) => fieldOf(root, 'Diagnóstico');
+  const diagCard = (root) => fieldOf(root, 'Diagnóstico') ?? fieldOf(root, 'Diagnostics');
   const diagOf = (root, label) => {
     const card = diagCard(root);
     if (!card) return null;
@@ -342,7 +342,7 @@
       await wait();
     }
   }
-  const copyButton = (root) => [...root.querySelectorAll('[data-dialog-button]')].find((b) => b.textContent === 'Copiar relatório');
+  const copyButton = (root) => diagCard(root)?.querySelector('[data-dialog-button]');
   const stubClipboard = (writeText) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: writeText ? { writeText } : undefined });
   const restoreClipboard = () => {
     delete navigator.clipboard;
@@ -1199,6 +1199,14 @@
     document.querySelector('.ss-chip')?.click();
   }
 
+  function renderContextMenu() {
+    document.getElementById('results').remove();
+    const apps = [ov(firstOf('PLAYING')), ov(firstOf('BACKLOG'))];
+    const root = RDC.createRoot(document.getElementById('root'));
+    const items = hooks().ContextMenuItems({ apps, menu: menuModule, submenuKey: 'Submenu' });
+    RD.flushSync(() => root.render(h('div', { className: 'h-context', children: items })));
+  }
+
   // Painel de configurações em quatro estados, dentro de uma imitação do drawer do Millennium (harness.css).
   //   settings-fresh: Steam acabou de abrir (diagnóstico recolhido)
   //   settings: tudo funcionando, com os detalhes e a lista de jogos adultos abertos
@@ -1233,12 +1241,13 @@
     await wait(300); // checagem periódica, gancho do exclusivo e versões
     if (mode === 'settings-fresh') {
       // quem acabou de instalar: a sugestão de uso aberta
-      [...document.querySelectorAll('.ss-set-link')].find((b) => b.textContent === 'Como usar cada status')?.click();
+      document.querySelector('.ss-set')?.closest('[data-field]')?.querySelector('.ss-set-link')?.click();
       await wait(80);
     }
     if (mode === 'settings') {
       // as duas automações ligadas (pausa em 30 dias), uma coleção desligada pelo usuário, detalhes e lista de jogos adultos abertos
-      fieldOf(document.body, 'Mover para PLAYING ao abrir')?.querySelector('[data-toggle]')?.click();
+      const playField = fieldOf(document.body, 'Mover para PLAYING ao abrir') ?? fieldOf(document.body, 'Move to PLAYING on launch');
+      playField?.querySelector('[data-toggle]')?.click();
       const select = document.querySelector('[data-dropdown]');
       if (select) {
         select.value = '30';
@@ -1246,7 +1255,8 @@
       }
       [...document.querySelectorAll('.ss-set-row')].find((r) => r.querySelector('.ss-set-name')?.textContent === 'TRASH')?.querySelector('[data-toggle]')?.click();
       document.querySelector('.ss-diag-head .ss-set-link')?.click();
-      [...document.querySelectorAll('.ss-set-link')].find((b) => b.textContent.startsWith('Ver o'))?.click();
+      const adultField = fieldOf(document.body, 'Esconder jogos adultos') ?? fieldOf(document.body, 'Hide adult games');
+      adultField?.querySelector('.ss-set-link')?.click();
       await wait(80);
     }
     if (mode === 'settings-copy-failed') {
@@ -1263,6 +1273,7 @@
     setTimeout(() => {
       if (mode === 'test') runTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('settings')) renderSettings(mode);
+      else if (mode === 'context') renderContextMenu();
       else renderVisual(mode === 'conflict');
     }, 100);
   };

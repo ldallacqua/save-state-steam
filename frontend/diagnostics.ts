@@ -7,7 +7,10 @@ import { getAdultFilterState, isHidingAdult } from './adult-filter';
 import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
+import { strings } from './localization';
 import { hasSteamKeyboardPause } from './steam-keyboard';
+
+const { common, diagnostics: text, labels } = strings;
 
 // ---------- partes da UI inseridas pelos patches ----------
 export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu';
@@ -95,43 +98,23 @@ export interface Check {
   note?: string;
 }
 
-/** Uma dica só para tudo que está em "Aguardando" (em vez de repetir em cada linha). */
-export const WAITING_TIP =
-  'Abra a Biblioteca, a página de um jogo e o menu do botão direito para concluir a checagem.';
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const list = (names: readonly string[]) =>
-  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
-
-const LABELS = {
-  collections: 'Coleções',
-  rowBadge: 'Selo na lista',
-  statusPicker: 'Seletor do jogo',
-  contextMenu: 'Menu Status',
-  exclusive: 'Exclusivo ao arrastar',
-  autoPlay: 'Mover ao abrir',
-  autoHold: 'Pausa automática',
-  adult: 'Filtro adulto',
-  keyboard: 'Teclado no seletor',
-} as const;
-
 const SURFACE_ISSUES: Record<Surface, Partial<Record<SurfaceIssue, Pick<Check, 'tone' | 'value' | 'hint'>>>> = {
   rowBadge: {},
   statusPicker: {
-    'no-portal': { tone: 'warn', value: 'Parcial', hint: 'O menu do seletor pode ficar cortado pela barra do Jogar.' },
+    'no-portal': { tone: 'warn', value: text.partial, hint: text.pickerClipped },
   },
   contextMenu: {
-    'menu-parts': { tone: 'error', value: 'Indisponível', hint: 'A Steam mostra “Adicionar a” e “Remover de” no lugar do menu Status.' },
+    'menu-parts': { tone: 'error', value: text.unavailable, hint: text.menuFallback },
   },
 };
 
 function surfaceCheck(id: Surface): Check {
-  const label = LABELS[id];
+  const label = labels[id];
   const s = surfaces[id];
   if (s.issue === 'render-error') {
     return {
-      id, label, tone: 'error', value: 'Com erro',
-      hint: 'Deu erro e esta parte foi desligada até você reiniciar a Steam. O resto continua normal.',
+      id, label, tone: 'error', value: text.failed,
+      hint: text.renderFailed,
       note: s.error,
     };
   }
@@ -139,108 +122,108 @@ function surfaceCheck(id: Surface): Check {
     const issue = SURFACE_ISSUES[id][s.issue];
     if (issue) return { id, label, ...issue, note: s.issue };
   }
-  if (s.seen) return { id, label, tone: 'ok', value: 'Ativo' };
-  return { id, label, tone: 'waiting', value: 'Aguardando', note: 'não visto nesta sessão' };
+  if (s.seen) return { id, label, tone: 'ok', value: text.active };
+  return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
 }
 
 function collectionsCheck(): Check {
-  const label = LABELS.collections;
-  if (!readUserCollections()) return { id: 'collections', label, tone: 'waiting', value: 'Carregando' };
+  const label = labels.collections;
+  if (!readUserCollections()) return { id: 'collections', label, tone: 'waiting', value: text.loading };
   const n = getStatusDefs().length;
   if (n === 0) {
     return {
-      id: 'collections', label, tone: 'warn', value: 'Nenhum status',
-      hint: 'Nenhuma coleção conta como status. Ligue alguma em Coleções de status, acima.',
+      id: 'collections', label, tone: 'warn', value: text.noStatuses,
+      hint: text.enableStatus,
     };
   }
-  return { id: 'collections', label, tone: 'ok', value: 'Carregadas', note: plural(n, 'coleção de status', 'coleções de status') };
+  return { id: 'collections', label, tone: 'ok', value: text.collectionsLoaded, note: text.collectionsCount(n) };
 }
 
 function exclusiveCheck(): Check {
-  const label = LABELS.exclusive;
+  const label = labels.exclusive;
   const { state, locked } = getExclusiveHookState();
-  if (state === 'pending') return { id: 'exclusive', label, tone: 'waiting', value: 'Carregando' };
+  if (state === 'pending') return { id: 'exclusive', label, tone: 'waiting', value: text.loading };
   if (state === 'failed') {
     return {
-      id: 'exclusive', label, tone: 'error', value: 'Indisponível',
-      hint: 'Arrastar para uma coleção de status não tira o jogo das outras. O seletor e o menu Status continuam certos.',
+      id: 'exclusive', label, tone: 'error', value: text.unavailable,
+      hint: text.dragUnavailable,
     };
   }
-  if (!isExclusiveEnforced()) return { id: 'exclusive', label, tone: 'off', value: 'Desligado' };
+  if (!isExclusiveEnforced()) return { id: 'exclusive', label, tone: 'off', value: common.off };
   if (locked.length) {
     return {
-      id: 'exclusive', label, tone: 'warn', value: 'Parcial',
-      hint: `Ao arrastar para ${list(locked)}, o jogo ainda não sai dos outros status. Reinicie a Steam para corrigir.`,
-      note: plural(locked.length, 'coleção travada', 'coleções travadas'),
+      id: 'exclusive', label, tone: 'warn', value: text.partial,
+      hint: text.dragLocked(locked),
+      note: text.lockedCount(locked.length),
     };
   }
-  return { id: 'exclusive', label, tone: 'ok', value: 'Ativo' };
+  return { id: 'exclusive', label, tone: 'ok', value: text.active };
 }
 
 function autoPlayCheck(): Check {
   const id = 'autoPlay';
-  const label = LABELS.autoPlay;
+  const label = labels.autoPlay;
   const { state, moved, error } = getAutoPlayState();
   // Sem nomes de coleção: o relatório não leva nada que identifique a biblioteca.
-  const note = state === 'off' ? undefined : `nesta sessão: ${plural(moved, 'movido', 'movidos')}`;
+  const note = state === 'off' ? undefined : text.sessionMoves(moved);
   switch (state) {
     case 'off':
-      return { id, label, tone: 'off', value: 'Desligado' };
+      return { id, label, tone: 'off', value: common.off };
     case 'waiting':
-      return { id, label, tone: 'waiting', value: 'Carregando', note };
+      return { id, label, tone: 'waiting', value: text.loading, note };
     case 'missing':
-      return { id, label, tone: 'warn', value: 'Coleção ausente', hint: 'Precisa de PLAYING como status para funcionar.', note };
+      return { id, label, tone: 'warn', value: text.missingCollection, hint: text.requirePlaying, note };
     case 'no-data':
-      return { id, label, tone: 'warn', value: 'Sem dados', hint: 'A Steam não informou quando os jogos foram abertos, então nada é movido.', note };
+      return { id, label, tone: 'warn', value: text.noData, hint: text.noLaunchDates, note };
     case 'failed':
-      return { id, label, tone: 'error', value: 'Com erro', hint: 'Deu erro na última checagem. Ela tenta de novo a cada minuto.', note: error };
+      return { id, label, tone: 'error', value: text.failed, hint: text.checkFailed, note: error };
     default:
-      return { id, label, tone: 'ok', value: 'Ativo', note };
+      return { id, label, tone: 'ok', value: text.active, note };
   }
 }
 
 function autoHoldCheck(): Check {
   const id = 'autoHold';
-  const label = LABELS.autoHold;
+  const label = labels.autoHold;
   const { state, days, moved, error } = getAutoHoldState();
-  const note = days ? `${days} dias · nesta sessão: ${plural(moved, 'pausado', 'pausados')}` : undefined;
+  const note = days ? text.sessionPauses(common.days(days), moved) : undefined;
   switch (state) {
     case 'off':
-      return { id, label, tone: 'off', value: 'Desligado' };
+      return { id, label, tone: 'off', value: common.off };
     case 'waiting':
-      return { id, label, tone: 'waiting', value: 'Carregando', note };
+      return { id, label, tone: 'waiting', value: text.loading, note };
     case 'missing':
-      return { id, label, tone: 'warn', value: 'Coleções ausentes', hint: 'Precisa de PLAYING e ON HOLD como status para funcionar.', note };
+      return { id, label, tone: 'warn', value: text.missingCollections, hint: text.requirePlayingAndHold, note };
     case 'no-data':
-      return { id, label, tone: 'warn', value: 'Sem dados', hint: 'A Steam não informou quando os jogos foram abertos, então nada é movido.', note };
+      return { id, label, tone: 'warn', value: text.noData, hint: text.noLaunchDates, note };
     case 'failed':
-      return { id, label, tone: 'error', value: 'Com erro', hint: 'Deu erro na última checagem. Ela tenta de novo a cada minuto.', note: error };
+      return { id, label, tone: 'error', value: text.failed, hint: text.checkFailed, note: error };
     default:
-      return { id, label, tone: 'ok', value: 'Ativo', note };
+      return { id, label, tone: 'ok', value: text.active, note };
   }
 }
 
 function adultCheck(): Check {
-  const label = LABELS.adult;
+  const label = labels.adult;
   const state = getAdultFilterState();
-  if (state === 'pending') return { id: 'adult', label, tone: 'waiting', value: 'Carregando' };
-  if (state === 'failed') return { id: 'adult', label, tone: 'error', value: 'Indisponível', hint: 'Esta versão da Steam não deixou ligar o filtro.' };
-  return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: 'Ativo' } : { id: 'adult', label, tone: 'off', value: 'Desligado' };
+  if (state === 'pending') return { id: 'adult', label, tone: 'waiting', value: text.loading };
+  if (state === 'failed') return { id: 'adult', label, tone: 'error', value: text.unavailable, hint: text.adultUnavailable };
+  return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: text.active } : { id: 'adult', label, tone: 'off', value: common.off };
 }
 
 function keyboardCheck(): Check {
-  const label = LABELS.keyboard;
-  if (hasSteamKeyboardPause()) return { id: 'keyboard', label, tone: 'ok', value: 'Ativo' };
-  return { id: 'keyboard', label, tone: 'warn', value: 'Parcial', hint: 'A Steam também reage às setas e ao Enter enquanto o seletor está aberto.' };
+  const label = labels.keyboard;
+  if (hasSteamKeyboardPause()) return { id: 'keyboard', label, tone: 'ok', value: text.active };
+  return { id: 'keyboard', label, tone: 'warn', value: text.partial, hint: text.keyboardPartial };
 }
 
 /** Nada aqui pode lançar erro: o painel de configurações depende disso. */
 export function getChecks(): Check[] {
-  const safe = (id: keyof typeof LABELS, run: () => Check): Check => {
+  const safe = (id: keyof typeof labels, run: () => Check): Check => {
     try {
       return run();
     } catch (e) {
-      return { id, label: LABELS[id], tone: 'error', value: 'Com erro', hint: 'Não deu para checar.', note: errorText(e) };
+      return { id, label: labels[id], tone: 'error', value: text.failed, hint: text.cannotCheck, note: errorText(e) };
     }
   };
   return [
@@ -259,11 +242,11 @@ export function summarize(checks: readonly Check[]): { tone: Tone; text: string 
   if (problems.length) {
     return {
       tone: problems.some((c) => c.tone === 'error') ? 'error' : 'warn',
-      text: problems.length === 1 ? '1 item precisa de atenção' : `${problems.length} itens precisam de atenção`,
+      text: text.problems(problems.length),
     };
   }
-  if (checks.some((c) => c.tone === 'waiting')) return { tone: 'waiting', text: 'Nada de errado até agora' };
-  return { tone: 'ok', text: 'Tudo funcionando' };
+  if (checks.some((c) => c.tone === 'waiting')) return { tone: 'waiting', text: text.noProblems };
+  return { tone: 'ok', text: text.allWorking };
 }
 
 // ---------- versões e relatório ----------
@@ -282,25 +265,25 @@ export function loadEnvironment(): Promise<Environment> {
 
 async function readEnvironment(): Promise<Environment> {
   const w = window as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-  const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && String(v) ? String(v) : undefined;
-  let millennium = 'desconhecido';
+  const versionText = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && String(v) ? String(v) : undefined;
+  let millennium = text.unknownMillennium;
   try {
     // O mesmo número que o Millennium mostra em Configurações → Sobre.
-    const core = text(w.PLUGIN_LIST?.core?.version);
-    const api = text(w.MILLENNIUM_FRONTEND_LIB_VERSION);
+    const core = versionText(w.PLUGIN_LIST?.core?.version);
+    const api = versionText(w.MILLENNIUM_FRONTEND_LIB_VERSION);
     millennium = core && api ? `${core} (API ${api})` : core ?? (api ? `API ${api}` : millennium);
   } catch {
     /* fica desconhecido */
   }
-  let steam = 'desconhecida';
-  let os = 'sistema desconhecido';
+  let steam = text.unknownSteam;
+  let os = text.unknownOs;
   try {
     const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000));
     const info = await Promise.race([w.SteamClient?.System?.GetSystemInfo?.(), timeout]);
-    const build = text(info?.nSteamVersion);
-    const date = text(info?.sSteamBuildDate);
+    const build = versionText(info?.nSteamVersion);
+    const date = versionText(info?.sSteamBuildDate);
     if (build) steam = date ? `${build} (${date})` : build;
-    os = text(info?.sOSName) ?? os;
+    os = versionText(info?.sOSName) ?? os;
   } catch {
     /* fica desconhecida */
   }
@@ -315,8 +298,8 @@ export function buildReport(checks: readonly Check[], env: Environment, now = ne
     `Save State for Steam ${PLUGIN_VERSION}`,
     `Millennium ${env.millennium}`,
     `Steam ${env.steam} · ${env.os}`,
-    `Gerado em ${now.toISOString()}`,
-    `Resumo: ${summarize(checks).text}`,
+    text.generatedAt(now.toISOString()),
+    text.summary(summarize(checks).text),
     '',
     ...checks.map((c) => `${flag(c)}${c.label}: ${c.value}${c.note ? ` (${c.note})` : ''}`),
   ].join('\n');

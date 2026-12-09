@@ -30,6 +30,10 @@ html, body { margin: 0; min-height: 100%; background: #151e2b; color: #e2e8ef; }
 .h-actions { display: flex; align-items: center; }
 .h-action { width: 32px; height: 32px; flex: none; box-sizing: border-box; display: grid; place-items: center; margin-inline-end: 10px; border-radius: 4px; background: #273448; }
 #results { padding: 12px; font: 12px/1.4 monospace; white-space: pre-wrap; }
+.h-context { width: 242px; margin: 16px; padding: 8px; background: #29333f; }
+.h-context header { padding: 7px 8px; font-size: 14px; }
+.h-context button { border: 0; width: 100%; padding: 6px 8px; color: inherit; background: transparent; font: inherit; }
+.h-context hr { border: 0; border-top: 1px solid #444e5a; }
 /* Imitação do drawer de configurações do Millennium. Medido na tela do usuário (125%): cards de
    ≈338px com 6px entre eles. As regras do Field vêm do sp.css da Steam (versão DesktopUI). */
 .h-settings {

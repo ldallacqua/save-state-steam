@@ -1,6 +1,8 @@
+const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
+const fixture = require('./fixtures/library');
 
 const out = path.join(__dirname, 'out');
 const harness = pathToFileURL(path.join(out, 'harness.html')).href;
@@ -10,33 +12,94 @@ const settingsReady = 'body[data-ready="true"]';
 const SHOTS = [
   { mode: 'visual', ready: menuOpen },
   { mode: 'conflict', ready: menuOpen },
+  { mode: 'context', ready: '.ss-ctx-label', element: '.h-context' },
   ...['settings-fresh', 'settings', 'settings-problems', 'settings-copy-failed'].map((mode) => ({ mode, ready: settingsReady, element: '.h-settings' })),
 ];
+
+async function verifyEnglish(browser) {
+  const page = await browser.newPage({ locale: 'pt-BR', viewport: { width: 1180, height: 800 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error));
+  const open = async (mode, language = 'english') => {
+    // Cada modo começa com um documento novo, mesmo quando muda só o fragmento do URL.
+    await page.goto('about:blank');
+    await page.goto(harness + '?LANGUAGE=' + language + '#' + mode);
+  };
+  try {
+    // O idioma da Steam tem prioridade sobre o idioma do navegador.
+    await open('settings-fresh');
+    await page.locator(settingsReady).waitFor();
+    assert.deepEqual(await page.locator('[data-field-label]').allTextContents(), [
+      'Exclusive status', 'Move to PLAYING on launch', 'Pause idle games',
+      'Status collections', 'Hide adult games', 'Diagnostics',
+    ]);
+    const played = page.locator('.ss-guide-row[data-status="played"]');
+    assert.match(await played.textContent(), /^PLAYED: you played it and have no pending goal/);
+    assert.equal(await page.locator('[data-dropdown] option[value="30"]').textContent(), '30 days');
+
+    await open('conflict');
+    const menu = page.locator(menuOpen);
+    await menu.waitFor();
+    assert.equal(await menu.getAttribute('aria-label'), 'Game status');
+    assert.equal(await menu.locator('.ss-menu-note').textContent(), 'This game is in 2 status collections. Choose one to keep.');
+    assert.equal(await menu.locator('[data-status="none"]').textContent(), 'No status');
+    assert.equal(await menu.locator('[data-member="true"] .ss-menu-label').first().evaluate(
+      (el) => getComputedStyle(el, '::after').content), '"CURRENT"');
+
+    await open('context');
+    await page.locator('.ss-ctx-label').waitFor();
+    assert.equal(await page.locator('.ss-ctx-label-value').textContent(), 'Mixed');
+    assert.equal(await page.locator('.ss-ctx-item[data-status="playing"]').getAttribute('title'), '1 of 2 games');
+    assert.equal(await page.locator('.ss-ctx-item[data-status="none"]').textContent(), 'No status');
+
+    await open('settings-copy-failed');
+    await page.locator(settingsReady).waitFor();
+    const report = await page.getByLabel('Diagnostic report').textContent();
+    assert.match(report, /^Generated at /m);
+    assert.match(report, /Collections: Loaded \(10 status collections\)/);
+    assert.match(report, /Status picker: Active/);
+    const names = [...Object.values(fixture.apps).map((app) => app.name), ...fixture.collections.map((col) => col.name)];
+    assert.deepEqual(names.filter((name) => report.includes(name)), []);
+    assert.match(await page.locator('[role="status"]').textContent(), /Couldn’t copy the report/);
+
+    await open('settings-fresh', 'german');
+    await page.locator(settingsReady).waitFor();
+    assert.equal(await page.locator('[data-field-label]').first().textContent(), 'Exclusive status');
+    if (errors.length) throw new AggregateError(errors, 'Unhandled errors in the English browser harness');
+  } finally {
+    await page.close();
+  }
+  console.log('PASS  English settings, picker, context menu, private diagnostics, and fallback');
+}
 
 async function main() {
   const executablePath = process.env.CHROMIUM_PATH;
   const browser = await chromium.launch({ executablePath });
   try {
     if (process.argv.includes('--shots')) {
-      for (const shot of SHOTS) {
-        // Fresh page so the plugin starts with a fresh collection store in each view.
-        const preview = await browser.newPage({ viewport: { width: 1180, height: 800 } });
-        await preview.goto(harness + '#' + shot.mode);
-        await preview.locator(shot.ready).waitFor({ timeout: 10000 });
-        const target = shot.element ? preview.locator(shot.element) : preview;
-        await target.screenshot({ path: path.join(out, shot.mode + '.png'), animations: 'disabled' });
-        await preview.close();
+      for (const [language, suffix] of [['brazilian', ''], ['english', '-en']]) {
+        for (const shot of SHOTS) {
+          // Fresh page so the plugin starts with a fresh collection store in each view.
+          const preview = await browser.newPage({ viewport: { width: 1180, height: 800 } });
+          await preview.goto(harness + '?LANGUAGE=' + language + '#' + shot.mode);
+          await preview.locator(shot.ready).waitFor({ timeout: 10000 });
+          const target = shot.element ? preview.locator(shot.element) : preview;
+          await target.screenshot({ path: path.join(out, shot.mode + suffix + '.png'), animations: 'disabled' });
+          await preview.close();
+        }
       }
     } else {
       const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
       const errors = [];
       page.on('pageerror', (error) => errors.push(error));
-      await page.goto(harness + '#test');
+      await page.goto(harness + '?LANGUAGE=brazilian#test');
       await page.waitForFunction(() => document.title === 'PASS' || document.title === 'FAIL', null, { timeout: 35000 });
       const result = await page.locator('#results').textContent();
       console.log(result);
       if (errors.length) throw new AggregateError(errors, 'Unhandled errors in the browser harness');
       if (!result?.startsWith('ALL PASS')) process.exitCode = 1;
+      await page.close();
+      await verifyEnglish(browser);
     }
   } finally {
     await browser.close();
