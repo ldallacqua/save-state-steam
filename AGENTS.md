@@ -18,6 +18,7 @@ These instructions apply to contributors using any editor, coding assistant, or 
 | Picker, badges, and right-click menu | `frontend/components.tsx`, `frontend/context-menu.tsx`, `frontend/save-state-steam.css` |
 | Adult filtering and the settings panel | `frontend/adult-filter.ts`, `frontend/settings.tsx` |
 | Integration diagnostics and the bug report | `frontend/diagnostics.ts` |
+| Automatic pause between PLAYING and ON HOLD | `frontend/auto-hold.ts` |
 | Reproduction and behavior checks | `test/harness-runtime.js`, `test/fixtures/library.js` |
 
 ## Integration invariants

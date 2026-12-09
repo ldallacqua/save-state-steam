@@ -1,6 +1,7 @@
 // Save State for Steam — ponto de entrada do frontend (roda no SharedJSContext da Steam).
 import { definePlugin } from 'millennium';
 import { startAdultFilter } from './adult-filter';
+import { startAutoHold } from './auto-hold';
 import { readUserCollections, start } from './collections';
 import { ContextMenuItems } from './context-menu';
 import { RowBadge, StatusPicker } from './components';
@@ -24,8 +25,8 @@ const Icon = () => (
 );
 
 export default definePlugin(() => {
-  // Liga o status exclusivo, o observador de mudanças e o filtro de jogos adultos
-  // assim que a Steam carregar as coleções.
+  // Liga o status exclusivo, o observador de mudanças, o filtro de jogos adultos e a
+  // pausa automática assim que a Steam carregar as coleções.
   const boot = () => {
     if (!readUserCollections()) {
       setTimeout(boot, 1000);
@@ -33,6 +34,7 @@ export default definePlugin(() => {
     }
     start();
     startAdultFilter();
+    startAutoHold();
   };
   boot();
 

@@ -218,6 +218,12 @@ export function getStatusDefs(checkForChanges = false): readonly StatusDef[] {
   return statusCatalog()?.defs ?? noStatuses;
 }
 
+/** Jogos de uma coleção de status (vazio se ela não for status). */
+export function getAppsInStatus(collectionId: string): number[] {
+  const collection = statusCollections().find((c) => c.id === collectionId);
+  return collection ? [...collection.apps.keys()] : [];
+}
+
 /** Status atuais de um jogo (0, 1 ou — em conflito — vários). */
 export function getStatusesForApp(appid: number): readonly StatusDef[] {
   return statusCatalog()?.byApp.get(appid) ?? noStatuses;

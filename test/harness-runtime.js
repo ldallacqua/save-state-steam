@@ -44,7 +44,13 @@
   const DialogButton = (p) => h('button', {
     type: 'button', className: 'h-dialog-button', 'data-dialog-button': '', style: p.style, disabled: !!p.disabled, onClick: p.onClick, children: p.children,
   });
-  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton };
+  // Dropdown: um <select> com a mesma interface (rgOptions/selectedOption/onChange(option)).
+  const Dropdown = (p) => h('select', {
+    className: 'h-dropdown', 'data-dropdown': '', disabled: !!p.disabled, value: String(p.selectedOption),
+    onChange: (e) => p.onChange && p.onChange(p.rgOptions.find((o) => String(o.data) === e.target.value)),
+    children: p.rgOptions.map((o) => h('option', { key: String(o.data), value: String(o.data), children: o.label })),
+  });
+  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown };
   window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = {}; // onde o Millennium guarda o painel de configurações
 
   // Versões fictícias para o relatório de diagnóstico (onde o Millennium e a Steam as publicam).
@@ -103,6 +109,7 @@
       this.app_type = 1;
       this.visible_in_game_list = true;
       this.m_setContentDescriptors = new Set(a.cd || []);
+      this.rt_last_time_played = 0; // segundos; 0 = nunca aberto (os testes da pausa automática mudam)
     }
     BIsAppBlocked() {
       return parental.BIsAppBlocked(this.appid);
@@ -757,6 +764,19 @@
     check('religar volta ao padrão, sem exceção gravada',
       colRow('PLAYING')?.dataset.on === 'true' &&
       !(byName('PLAYING').id in JSON.parse(localStorage.getItem('save-state-steam:collection-overrides') || '{}')));
+    const guideLink = () => [...(fieldOf(m.div, 'Coleções de status')?.querySelectorAll('.ss-set-link') ?? [])].find((b) => /status|sugestão/.test(b.textContent));
+    check('sugestão de uso começa fechada quando já há status',
+      guideLink()?.textContent === 'Como usar cada status' && guideLink().getAttribute('aria-expanded') === 'false' && !m.div.querySelector('.ss-guide'));
+    guideLink()?.click();
+    await wait();
+    const guide = m.div.querySelector('.ss-guide');
+    const guideNames = [...(guide?.querySelectorAll('.ss-guide-row strong') ?? [])].map((s) => s.textContent).join();
+    check('sugestão de uso lista os 7 status recomendados com ícone e diz que é só uma sugestão',
+      guideNames === 'PLAYING,ON HOLD,BACKLOG,MAYBE,COMPLETED,DROPPED,TRASH' && [...guide.querySelectorAll('.ss-guide-row')].every((r) => r.querySelector('svg')) &&
+      guide.textContent.includes('Uma sugestão para começar') && guideLink()?.textContent === 'Ocultar a sugestão', guideNames);
+    guideLink()?.click();
+    await wait();
+    check('"Ocultar a sugestão" fecha o guia', !m.div.querySelector('.ss-guide'));
     m.unmount();
 
     await testContextMenu(check, H);
@@ -781,6 +801,105 @@
       !!oldBadge && playing.apps.size === count && !m.div.querySelector('#old-member .ss-badge') &&
       m.div.querySelector('#new-member .ss-badge')?.dataset.status === 'playing');
     m.unmount();
+
+    // 15) pausa automática: PLAYING ↔ ON HOLD pela última vez que o jogo foi aberto (relógio simulado)
+    {
+      const DAY = 86400000;
+      const realNow = Date.now;
+      let clock = realNow();
+      Date.now = () => clock;
+      const secs = (ms) => Math.floor(ms / 1000);
+      const statusCols = STATUS_NAMES.map(byName).filter(Boolean);
+      const original = new Map();
+      const touch = (id) => original.has(id) || original.set(id, statusOf(id));
+      [...byName('PLAYING').apps, ...byName('ON HOLD').apps].forEach(touch);
+      const free = sortedLibrary().filter((id) => statusOf(id).length === 1 && !['PLAYING', 'ON HOLD', 'DROPPED'].includes(statusOf(id)[0]));
+      const [g1, g2, g3, gc] = free;
+      const gh = firstOf('ON HOLD');
+      [g1, g2, g3, gc].forEach(touch);
+      const others = new Map(sortedLibrary().filter((id) => !original.has(id)).map((id) => [id, statusOf(id).join('+')]));
+      const untouched = () => [...others].every(([id, s]) => statusOf(id).join('+') === s);
+
+      byName('PLAYING').AddApps([ov(g1), ov(g2)]);
+      await wait();
+      ov(g1).rt_last_time_played = secs(clock - 40 * DAY);
+      ov(g2).rt_last_time_played = secs(clock - 2 * DAY);
+      ov(gh).rt_last_time_played = secs(clock - 100 * DAY);
+
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const holdField = () => fieldOf(m.div, 'Pausar jogos parados');
+      const pickDays = async (n) => {
+        const select = holdField()?.querySelector('[data-dropdown]');
+        select.value = String(n);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await wait();
+      };
+      check('pausa automática começa desligada e não mexe em nada',
+        holdField()?.querySelector('[data-dropdown]')?.value === '0' && statusOf(g1)[0] === 'PLAYING', holdField()?.textContent);
+
+      await pickDays(30);
+      check('ligada em 30 dias: jogo sem abrir há 40 dias vai para ON HOLD',
+        statusOf(g1).join() === 'ON HOLD' && JSON.parse(localStorage.getItem('save-state-steam:auto-hold')).days === 30, statusOf(g1).join());
+      check('jogo aberto há 2 dias continua em PLAYING e o que já estava em ON HOLD fica lá',
+        statusOf(g2).join() === 'PLAYING' && statusOf(gh).join() === 'ON HOLD', `${statusOf(g2)} · ${statusOf(gh)}`);
+      check('painel conta o que a pausa moveu nesta sessão', !!holdField()?.textContent.includes('Nesta sessão: 1 jogo foi para ON HOLD'), holdField()?.textContent);
+
+      ov(g3).rt_last_time_played = secs(clock - 60 * DAY);
+      byName('PLAYING').AddApps([ov(g3)]);
+      await wait();
+      check('jogo posto em PLAYING agora não volta para ON HOLD por causa de uma data antiga', statusOf(g3).join() === 'PLAYING', statusOf(g3).join());
+
+      clock += 31 * DAY;
+      await pickDays(60);
+      check('trocar para 60 dias mantém a contagem (31 dias ainda não bastam)', statusOf(g3).join() === 'PLAYING', statusOf(g3).join());
+      await pickDays(30);
+      check('31 dias depois de entrar em PLAYING sem abrir, vai para ON HOLD', statusOf(g3).join() === 'ON HOLD' && statusOf(g2).join() === 'ON HOLD', `${statusOf(g3)} · ${statusOf(g2)}`);
+
+      ov(gh).rt_last_time_played = secs(clock);
+      await pickDays(60);
+      check('abrir um jogo que está em ON HOLD traz ele de volta para PLAYING', statusOf(gh).join() === 'PLAYING', statusOf(gh).join());
+
+      const playingCol = byName('PLAYING');
+      ov(gc).rt_last_time_played = secs(clock - 300 * DAY);
+      playingCol.m_setAddedManually.add(gc);
+      playingCol.UpdateAllApps();
+      await wait(1700);
+      await pickDays(30);
+      check('jogo em conflito (dois status) não é mexido pela pausa', statusOf(gc).length === 2, statusOf(gc).join('+'));
+      playingCol.m_setAddedManually.delete(gc);
+      playingCol.UpdateAllApps();
+      await wait(1700);
+
+      check('pausa automática nunca mexe em jogos de outros status', untouched());
+      await openDiag(m.div);
+      const autoDiag = diagOf(m.div, 'Pausa automática');
+      check('diagnóstico mostra a pausa automática ativa', autoDiag?.tone === 'ok' && autoDiag.value === 'Ativo', JSON.stringify(autoDiag));
+
+      await pickDays(0);
+      ov(g2).rt_last_time_played = 0;
+      byName('PLAYING').AddApps([ov(g2)]);
+      await wait();
+      ov(g2).rt_last_time_played = secs(clock - 400 * DAY);
+      byName('PLAYING').AddApps([ov(g1)]);
+      await wait();
+      check('desligada, nada sai de PLAYING', statusOf(g1).join() === 'PLAYING' && statusOf(g2).join() === 'PLAYING' &&
+        JSON.parse(localStorage.getItem('save-state-steam:auto-hold')).days === 0, `${statusOf(g1)} · ${statusOf(g2)}`);
+      m.unmount();
+
+      // Volta tudo como estava (como uma sincronização, sem passar pelos métodos interceptados).
+      Date.now = realNow;
+      for (const [id, names] of original) {
+        ov(id).rt_last_time_played = 0;
+        for (const c of statusCols) {
+          if (names.includes(c.m_strName)) c.m_setAddedManually.add(id);
+          else c.m_setAddedManually.delete(id);
+        }
+      }
+      statusCols.forEach((c) => c.UpdateAllApps());
+      await wait(1700);
+      check('estado da biblioteca restaurado depois da pausa automática', [...original].every(([id, names]) => statusOf(id).join('+') === names.join('+')));
+    }
 
     // 13) diagnóstico depois de selo, seletor e menu terem aparecido
     m = mount(settingsPanel().content);
@@ -1003,11 +1122,21 @@
     const root = RDC.createRoot(document.getElementById('root'));
     RD.flushSync(() => root.render(h('div', { className: 'h-settings', children: settingsPanel().content })));
     await wait(300); // checagem periódica, gancho do exclusivo e versões
+    if (mode === 'settings-fresh') {
+      // quem acabou de instalar: a sugestão de uso aberta
+      [...document.querySelectorAll('.ss-set-link')].find((b) => b.textContent === 'Como usar cada status')?.click();
+      await wait(80);
+    }
     if (mode === 'settings') {
-      // uma coleção desligada pelo usuário, detalhes e lista de jogos adultos abertos
+      // pausa automática em 30 dias, uma coleção desligada pelo usuário, detalhes e lista de jogos adultos abertos
+      const select = document.querySelector('[data-dropdown]');
+      if (select) {
+        select.value = '30';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       [...document.querySelectorAll('.ss-set-row')].find((r) => r.querySelector('.ss-set-name')?.textContent === 'TRASH')?.querySelector('[data-toggle]')?.click();
       document.querySelector('.ss-diag-head .ss-set-link')?.click();
-      document.querySelector('[data-field-description] .ss-set-link')?.click();
+      [...document.querySelectorAll('.ss-set-link')].find((b) => b.textContent.startsWith('Ver o'))?.click();
       await wait(80);
     }
     if (mode === 'settings-copy-failed') {

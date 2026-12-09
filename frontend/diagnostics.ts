@@ -4,6 +4,7 @@
 // os componentes avisam aqui quando são chamados ("visto") e quando caem num caminho alternativo.
 // Os ganchos de métodos (AddApps, BIsAppBlocked, teclado) já guardam o próprio estado.
 import { getAdultFilterState, isHidingAdult } from './adult-filter';
+import { getAutoHoldState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
 import { hasSteamKeyboardPause } from './steam-keyboard';
@@ -108,6 +109,7 @@ const LABELS = {
   statusPicker: 'Seletor do jogo',
   contextMenu: 'Menu Status',
   exclusive: 'Exclusivo ao arrastar',
+  autoHold: 'Pausa automática',
   adult: 'Filtro adulto',
   keyboard: 'Teclado no seletor',
 } as const;
@@ -174,6 +176,28 @@ function exclusiveCheck(): Check {
   return { id: 'exclusive', label, tone: 'ok', value: 'Ativo' };
 }
 
+function autoHoldCheck(): Check {
+  const id = 'autoHold';
+  const label = LABELS.autoHold;
+  const { state, days, moved, error } = getAutoHoldState();
+  // Sem nomes de coleção: o relatório não leva nada que identifique a biblioteca.
+  const note = days ? `${days} dias · nesta sessão: ${plural(moved.toHold, 'pausado', 'pausados')}, ${plural(moved.toPlaying, 'retomado', 'retomados')}` : undefined;
+  switch (state) {
+    case 'off':
+      return { id, label, tone: 'off', value: 'Desligado' };
+    case 'waiting':
+      return { id, label, tone: 'waiting', value: 'Carregando', note };
+    case 'missing':
+      return { id, label, tone: 'warn', value: 'Coleções ausentes', hint: 'Precisa de PLAYING e ON HOLD como status para funcionar.', note };
+    case 'no-data':
+      return { id, label, tone: 'warn', value: 'Sem dados', hint: 'A Steam não informou quando os jogos foram abertos, então nada é movido.', note };
+    case 'failed':
+      return { id, label, tone: 'error', value: 'Com erro', hint: 'Deu erro na última checagem. Ela tenta de novo a cada minuto.', note: error };
+    default:
+      return { id, label, tone: 'ok', value: 'Ativo', note };
+  }
+}
+
 function adultCheck(): Check {
   const label = LABELS.adult;
   const state = getAdultFilterState();
@@ -201,6 +225,7 @@ export function getChecks(): Check[] {
     safe('collections', collectionsCheck),
     ...(['rowBadge', 'statusPicker', 'contextMenu'] as const).map((id) => safe(id, () => surfaceCheck(id))),
     safe('exclusive', exclusiveCheck),
+    safe('autoHold', autoHoldCheck),
     safe('adult', adultCheck),
     safe('keyboard', keyboardCheck),
   ];

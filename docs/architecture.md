@@ -26,6 +26,10 @@ The plugin indexes membership once per collection revision so visible rows can r
 
 When a user chooses a status, the extension adds the game to the chosen collection before removing other status memberships. Ordinary collections remain separate. Steam controls persistence and synchronization.
 
+## Automatic pause
+
+`frontend/auto-hold.ts` is off by default. When the user picks a number of days, it moves a game from the `PLAYING` status to `ON HOLD` after that many days without being opened, and moves it back when Steam's last-played date is newer than the moment it entered `ON HOLD`. The countdown starts at the later of the last-played date and the moment the extension saw the game enter its status, so a game the user just placed in `PLAYING` is not paused because of an old date. Games in more than one status are left for the user. Moves go through the same collection methods as the picker, so Steam still persists and synchronizes them. The module checks on every collection change and once a minute, and it reports its state to the diagnostics.
+
 ## Preferences and adult filtering
 
 Preferences live under `save-state-steam:` in the Steam browser profile. `frontend/preferences.ts` copies legacy values only when the corresponding current preference is absent.

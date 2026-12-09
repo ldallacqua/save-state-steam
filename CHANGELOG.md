@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an optional automatic pause. A game in `PLAYING` that has not been opened for the chosen number of days moves to `ON HOLD`, and returns to `PLAYING` when it is opened again.
+- Added a suggested use for each status to the settings (**Como usar cada status**) and the README. It is a suggestion, and any collection can still be used as a status.
 - Added a **Diagnóstico** section to the extension settings. It shows which Steam integrations are active in the current session, explains how to check the ones that have not appeared yet, and copies a report with the extension, Millennium, and Steam versions for bug reports.
 - Redesigned the extension settings for Millennium's narrow settings drawer. Status collections are one compact list with their icons and game counts, conflicts appear inside that list, the adult-game list opens inside its own setting, and diagnostic details open on demand.
 

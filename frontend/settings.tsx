@@ -3,9 +3,18 @@
 // O painel abre num drawer estreito: cada Field vira um card com ≈240px úteis (label 14px,
 // descrição 12px). Por isso: textos de 1–3 linhas, listas compactas dentro de um card só
 // (em vez de um card por item) e detalhes sob demanda.
-import { DialogButton, Field, Toggle } from 'millennium';
+import { DialogButton, Dropdown, Field, Toggle } from 'millennium';
 import { FocusEvent, MouseEvent as ReactMouseEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { getAdultGames, isAdultFilterAvailable, isHidingAdult, setHideAdult } from './adult-filter';
+import {
+  AUTO_HOLD_DAYS,
+  findAutoHoldStatuses,
+  getAutoHoldDays,
+  getAutoHoldState,
+  getAutoHoldVersion,
+  setAutoHoldDays,
+  subscribeAutoHold,
+} from './auto-hold';
 import {
   countOf,
   describeCollection,
@@ -46,9 +55,48 @@ const selectAll = (e: FocusEvent<HTMLElement>) => e.currentTarget.ownerDocument.
 const CONFLICTS_SHOWN = 5;
 
 // =====================================================================
+// Sugestão de uso: para quem não sabe por onde começar. Cada um organiza como quiser.
+// =====================================================================
+const GUIDE: { key: string; name: string; text: string }[] = [
+  { key: 'playing', name: 'PLAYING', text: 'está jogando agora.' },
+  { key: 'on-hold', name: 'ON HOLD', text: 'começou, não terminou e quer voltar. Com a pausa automática, o jogo entra e sai sozinho.' },
+  { key: 'backlog', name: 'BACKLOG', text: 'quer jogar e ainda não começou.' },
+  { key: 'maybe', name: 'MAYBE', text: 'ainda não decidiu se vai jogar.' },
+  { key: 'completed', name: 'COMPLETED', text: 'terminou. Para rejogar depois, use também uma coleção comum.' },
+  { key: 'dropped', name: 'DROPPED', text: 'jogou e largou. Dá para voltar quando quiser.' },
+  { key: 'trash', name: 'TRASH', text: 'não vai jogar.' },
+];
+
+function StatusGuide() {
+  return (
+    <div className="ss-guide">
+      <p>Uma sugestão para começar. Use os nomes e as coleções que fizerem sentido para você.</p>
+      <ul>
+        {GUIDE.map((g) => (
+          <li key={g.key} className="ss-guide-row" data-status={g.key}>
+            <span className="ss-set-icon" aria-hidden="true">
+              <StatusIcon status={g.key} />
+            </span>
+            <span>
+              <strong>{g.name}</strong>: {g.text}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p>
+        Quem já usa TO REPLAY ou RETIRED pode continuar usando. Para o que não é uma etapa, como co-op ou “quero
+        rejogar”, use uma coleção comum: ela convive com qualquer status.
+      </p>
+    </div>
+  );
+}
+
+// =====================================================================
 // Coleções de status: uma lista compacta num card só
 // =====================================================================
 function CollectionsSection() {
+  /** null = automático: aberta quando nenhuma coleção conta como status */
+  const [guide, setGuide] = useState<boolean | null>(null);
   const overrides = getOverrides();
   const conflicts = getConflicts();
   // Ordem fixa (a do menu Status, depois as outras por nome): ligar e desligar não muda a posição.
@@ -59,11 +107,21 @@ function CollectionsSection() {
     })
     .sort((a, b) => a.info.group - b.info.group || a.info.order - b.info.order || a.info.name.localeCompare(b.info.name));
 
+  const showGuide = guide ?? !rows.some((r) => r.on);
+
   return (
     <Field
       label="Coleções de status"
       childrenLayout="below"
-      description="Os 9 nomes padrão já vêm ligados e continuam ligados se você renomear a coleção."
+      description={
+        <div>
+          Coleções com os nomes padrão já vêm ligadas e continuam ligadas se você renomear.
+          <button type="button" className="ss-set-link" aria-expanded={showGuide} onClick={() => setGuide(!showGuide)}>
+            {showGuide ? 'Ocultar a sugestão' : 'Como usar cada status'}
+          </button>
+          {showGuide && <StatusGuide />}
+        </div>
+      }
     >
       <div ref={styleRef} className="ss-set">
         {rows.length === 0 && <div className="ss-set-empty">Nenhuma coleção ainda. Crie na Biblioteca da Steam.</div>}
@@ -103,6 +161,51 @@ function CollectionsSection() {
           </div>
         )}
       </div>
+    </Field>
+  );
+}
+
+// =====================================================================
+// Pausar jogos parados: PLAYING ↔ ON HOLD pela última vez que o jogo foi aberto
+// =====================================================================
+function AutoHoldSection() {
+  useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
+  const { playing, hold } = findAutoHoldStatuses();
+  const days = getAutoHoldDays();
+  const { moved } = getAutoHoldState();
+  const choices: number[] = AUTO_HOLD_DAYS.includes(days as (typeof AUTO_HOLD_DAYS)[number]) || !days ? [...AUTO_HOLD_DAYS] : [...AUTO_HOLD_DAYS, days].sort((a, b) => a - b);
+  const options = [{ data: 0, label: 'Desligado' }, ...choices.map((d) => ({ data: d, label: `${d} dias` }))];
+
+  const description =
+    !playing || !hold ? (
+      'Precisa das coleções PLAYING e ON HOLD como status.'
+    ) : (
+      <div>
+        Se um jogo ficar o tempo escolhido sem ser aberto, sai de {playing.name} e vai para {hold.name}. Jogos em{' '}
+        {hold.name} voltam para {playing.name} quando você abre.
+        {days > 0 && moved.toHold + moved.toPlaying > 0 && (
+          <div className="ss-set-moved">
+            Nesta sessão:{' '}
+            {[
+              moved.toHold > 0 && `${plural(moved.toHold, 'jogo foi', 'jogos foram')} para ${hold.name}`,
+              moved.toPlaying > 0 && `${plural(moved.toPlaying, 'jogo voltou', 'jogos voltaram')} para ${playing.name}`,
+            ]
+              .filter(Boolean)
+              .join(', ')}
+            .
+          </div>
+        )}
+      </div>
+    );
+
+  return (
+    <Field label="Pausar jogos parados" childrenLayout="below" description={description}>
+      <Dropdown
+        rgOptions={options}
+        selectedOption={days}
+        disabled={(!playing || !hold) && !days}
+        onChange={(o) => setAutoHoldDays(Number(o.data) || 0)}
+      />
     </Field>
   );
 }
@@ -159,6 +262,7 @@ type CopyState = 'idle' | 'copied' | 'failed';
 
 function DiagnosticsSection() {
   useSyncExternalStore(subscribeDiagnostics, getDiagnosticsVersion);
+  useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
   const [env, setEnv] = useState<Environment | null>(null);
   const [copy, setCopy] = useState<CopyState>('idle');
   /** null = automático: aberto quando algo precisa de atenção */
@@ -252,6 +356,7 @@ export function SettingsPanel() {
       <Field label="Status exclusivo" description="Ao entrar numa coleção de status, o jogo sai das outras.">
         <Toggle value={isExclusiveEnforced()} onChange={setExclusiveEnforced} />
       </Field>
+      <AutoHoldSection />
       <CollectionsSection />
       <AdultSection />
       <DiagnosticsSection />
