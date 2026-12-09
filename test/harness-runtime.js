@@ -284,7 +284,7 @@
   window.__ui = ui;
 
   // ---------- utilitários ----------
-  const STATUS_NAMES = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'CAUGHT UP', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
+  const STATUS_NAMES = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'PLAYED', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
   const byName = (n) => cols.find((c) => c.m_strName === n);
   const statusOf = (id) => cols.filter((c) => c instanceof StaticCollection && STATUS_NAMES.includes(c.m_strName) && c.apps.has(id)).map((c) => c.m_strName);
   const ov = (id) => window.appStore.GetAppOverviewByAppID(id);
@@ -666,8 +666,8 @@
     await wait(1700);
     bb = badgeOf(maybeApp);
     check('voltar o nome volta o visual de MAYBE', bb && bb.status === 'maybe', JSON.stringify(bb));
-    bb = badgeOf(firstOf('CAUGHT UP'));
-    check('CAUGHT UP é reconhecido com visual próprio (CU)', bb && bb.status === 'caught-up' && bb.code === 'CU', JSON.stringify(bb));
+    bb = badgeOf(firstOf('PLAYED'));
+    check('PLAYED é reconhecido com visual próprio (PD)', bb && bb.status === 'played' && bb.code === 'PD', JSON.stringify(bb));
 
     // 10) apagar uma coleção de status: some do menu e os jogos ficam sem selo
     const retired = byName('RETIRED');
@@ -773,8 +773,8 @@
     await wait();
     const guide = m.div.querySelector('.ss-guide');
     const guideNames = [...(guide?.querySelectorAll('.ss-guide-row strong') ?? [])].map((s) => s.textContent).join();
-    check('sugestão de uso lista os 7 status recomendados com ícone e diz que é só uma sugestão',
-      guideNames === 'PLAYING,ON HOLD,BACKLOG,MAYBE,CAUGHT UP,COMPLETED,DROPPED,TRASH' && [...guide.querySelectorAll('.ss-guide-row')].every((r) => r.querySelector('svg')) &&
+    check('sugestão de uso lista os 8 status recomendados com ícone e diz que é só uma sugestão',
+      guideNames === 'PLAYING,ON HOLD,BACKLOG,MAYBE,PLAYED,COMPLETED,DROPPED,TRASH' && [...guide.querySelectorAll('.ss-guide-row')].every((r) => r.querySelector('svg')) &&
       guide.textContent.includes('Uma sugestão para começar') && guideLink()?.textContent === 'Ocultar a sugestão', guideNames);
     guideLink()?.click();
     await wait();
@@ -903,7 +903,7 @@
       check('estado da biblioteca restaurado depois da pausa automática', [...original].every(([id, names]) => statusOf(id).join('+') === names.join('+')));
     }
 
-    // 16) mover para PLAYING ao abrir: qualquer status menos COMPLETED (relógio simulado)
+    // 16) mover para PLAYING ao abrir: preserva COMPLETED e PLAYED (relógio simulado)
     {
       const DAY = 86400000;
       const MIN = 60000;
@@ -918,11 +918,12 @@
       const gh = single('ON HOLD');
       const gt = single('TRASH');
       const gd = single('COMPLETED');
+      const gPlayed = single('PLAYED');
       const gp = single('PLAYING');
       const gk = single('MAYBE');
-      const original = new Map([gb, gh, gt, gd, gp, gn, gs, gk].map((id) => [id, statusOf(id)]));
-      const others = new Map(sortedLibrary().filter((id) => !original.has(id)).map((id) => [id, statusOf(id).join('+')]));
-      const untouched = () => [...others].every(([id, s]) => statusOf(id).join('+') === s);
+      const opened = [gb, gh, gt, gd, gPlayed, gp, gn, gs, gk];
+      const original = new Map(sortedLibrary().map((id) => [id, statusOf(id)]));
+      const untouched = () => [...original].every(([id, names]) => opened.includes(id) || statusOf(id).join('+') === names.join('+'));
       // gk em conflito (MAYBE e BACKLOG, como depois de uma sincronização) e gs é um programa, não um jogo
       byName('BACKLOG').m_setAddedManually.add(gk);
       byName('BACKLOG').UpdateAllApps();
@@ -934,10 +935,10 @@
       await wait(80);
       const playField = () => fieldOf(m.div, 'Mover para PLAYING ao abrir');
       const playToggle = () => playField()?.querySelector('[data-toggle]');
-      // Uma checagem na hora, como a de cada minuto: escolher de novo "Desligado" na pausa.
-      const recheck = async () => {
+      // Escolher o período da pausa dispara uma checagem das duas automações na hora.
+      const recheck = async (days = 0) => {
         const select = fieldOf(m.div, 'Pausar jogos parados')?.querySelector('[data-dropdown]');
-        select.value = '0';
+        select.value = String(days);
         select.dispatchEvent(new Event('change', { bubbles: true }));
         await wait();
       };
@@ -955,13 +956,14 @@
       await wait();
       check('ligar não move o que foi aberto antes', playToggle()?.dataset.toggle === 'true' && statusOf(gb).join() === 'BACKLOG', statusOf(gb).join());
 
-      open(gb, gh, gt, gd, gp, gn, gs, gk);
+      open(...opened);
       await recheck();
       check('abrir um jogo de BACKLOG, ON HOLD, TRASH ou sem status leva para PLAYING',
         [gb, gh, gt, gn].every((id) => statusOf(id).join() === 'PLAYING'), [gb, gh, gt, gn].map((id) => statusOf(id).join('+') || '-').join(' · '));
       check('COMPLETED fica, programa não ganha status e jogo em conflito não é mexido',
         statusOf(gd).join() === 'COMPLETED' && statusOf(gs).length === 0 && statusOf(gk).length === 2 && statusOf(gp).join() === 'PLAYING',
         `${statusOf(gd)} · ${statusOf(gs).join('+') || '-'} · ${statusOf(gk).join('+')}`);
+      check('abrir um jogo em PLAYED mantém o status', statusOf(gPlayed).join() === 'PLAYED', statusOf(gPlayed).join());
       check('painel conta o que foi para PLAYING nesta sessão', !!playField()?.textContent.includes('Nesta sessão: 4 jogos foram para PLAYING'), playField()?.textContent);
       check('"mover ao abrir" não mexe em jogos que não foram abertos', untouched());
 
@@ -973,6 +975,17 @@
       await openDiag(m.div);
       const playDiag = diagOf(m.div, 'Mover ao abrir');
       check('diagnóstico mostra "mover ao abrir" ativo', playDiag?.tone === 'ok' && playDiag.value === 'Ativo', JSON.stringify(playDiag));
+
+      await recheck(30);
+      clock += 31 * DAY;
+      await recheck(30);
+      check('pausa de 30 dias mantém o jogo em PLAYED', statusOf(gPlayed).join() === 'PLAYED', statusOf(gPlayed).join());
+      byName('PLAYING').AddApps([ov(gPlayed)]);
+      await wait();
+      check('jogo movido de PLAYED para PLAYING à mão começa a contagem da pausa', statusOf(gPlayed).join() === 'PLAYING', statusOf(gPlayed).join());
+      clock += 31 * DAY;
+      await recheck(30);
+      check('pausa leva o jogo movido à mão para ON HOLD', statusOf(gPlayed).join() === 'ON HOLD', statusOf(gPlayed).join());
 
       playToggle().click();
       await wait();
@@ -986,7 +999,7 @@
       Date.now = realNow;
       ov(gs).app_type = 1;
       for (const [id, names] of original) {
-        ov(id).rt_last_time_played = 0;
+        if (opened.includes(id)) ov(id).rt_last_time_played = 0;
         for (const c of statusCols) {
           if (names.includes(c.m_strName)) c.m_setAddedManually.add(id);
           else c.m_setAddedManually.delete(id);

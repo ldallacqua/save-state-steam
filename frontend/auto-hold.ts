@@ -1,7 +1,7 @@
 // Save State for Steam — automações de status.
 //
-//   Mover para PLAYING ao abrir: o jogo aberto vai para PLAYING, venha de onde vier, menos de
-//   COMPLETED (para rejogar sem perder a marca de terminado).
+//   Mover para PLAYING ao abrir: o jogo aberto vai para PLAYING. Jogos em COMPLETED ou PLAYED
+//   mantêm o status.
 //   Pausar jogos parados: o jogo em PLAYING que ficou N dias sem ser aberto vai para ON HOLD.
 //
 // "Aberto" vem de rt_last_time_played, a mesma data que a Steam mostra como "Jogado pela
@@ -45,6 +45,7 @@ export function findAutoHoldStatuses(defs: readonly StatusDef[] = getStatusDefs(
     playing: defs.find((d) => d.key === 'playing'),
     hold: defs.find((d) => d.key === 'on-hold'),
     completed: defs.find((d) => d.key === 'completed'),
+    played: defs.find((d) => d.key === 'played'),
   };
 }
 
@@ -123,7 +124,7 @@ function opensInPlaying(ov: Overview, playing: StatusDef): boolean {
   // Jogo em mais de um status é conflito: o usuário resolve, a automação não mexe.
   if (statuses.length > 1) return false;
   const status = statuses[0];
-  if (status && (status.collectionId === playing.collectionId || status.key === 'completed')) return false;
+  if (status && (status.collectionId === playing.collectionId || status.key === 'completed' || status.key === 'played')) return false;
   if (ov.app_type === APP_GAME) return true;
   // Atalho de fora da Steam só quando você já o trata como jogo (pôs num status).
   return ov.app_type === APP_SHORTCUT && !!status;

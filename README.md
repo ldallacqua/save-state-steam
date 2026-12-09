@@ -18,11 +18,11 @@ _Preview generated from the test harness with fictional games._
 | Game details | A status picker next to the Play controls. |
 | Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **Sem status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
 | Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
-| Move to PLAYING on launch | Optional. A game you open moves to `PLAYING` from any status except `COMPLETED`, so replaying a finished game keeps its mark. Games without a status move too. Software and tools never get a status. |
-| Automatic pause | Optional. A game in `PLAYING` that you have not opened for the chosen number of days (14 to 90) moves to `ON HOLD`. With move to `PLAYING` on launch, it comes back when you open it again. |
+| Move to PLAYING on launch | Optional. Opening a game can move it to `PLAYING`, even if it has no status. Games in `PLAYED` or `COMPLETED` keep their status. Software and tools never get a status. |
+| Automatic pause | Optional. A game in `PLAYING` that you have not opened for the chosen number of days (14 to 90) moves to `ON HOLD`, including games you moved there by hand from `PLAYED`. With move to `PLAYING` on launch, it comes back when you open it again. |
 | Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. A **Diagnóstico** section shows which Steam integrations are active in the current session and copies a report for bug reports. |
 
-The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `CAUGHT UP`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings. The current interface labels are in Portuguese (Brazil).
+The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `PLAYED`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings. The current interface labels are in Portuguese (Brazil).
 
 ### Suggested setup
 
@@ -31,12 +31,12 @@ If you are not sure how to organize your library, start with these eight statuse
 | Status | Use it for |
 | --- | --- |
 | `PLAYING` | Games you are playing now. |
-| `ON HOLD` | Games you started, did not finish, and want to return to. With both automatic options on, games move here and back by themselves. |
+| `ON HOLD` | Games you started and want to return to finish. With both automatic options on, games move here and back by themselves. |
 | `BACKLOG` | Games you want to play and have not started. |
 | `MAYBE` | Games you have not decided about. |
-| `CAUGHT UP` | Games where you played everything released so far and are waiting for more: a new season, DLC, or an update. When you open one to play the new content, move to `PLAYING` on launch takes it out by itself. |
-| `COMPLETED` | Games you finished, with nothing more expected. To replay one later, keep it here and add it to an ordinary collection. |
-| `DROPPED` | Games you played and stopped. You can return to them at any time. |
+| `PLAYED` | Games you have played with no pending goal. This includes endless, multiplayer, and live-service games, as well as unfinished games you are happy to leave where they are. They keep this status when opened. |
+| `COMPLETED` | Games you finished. To replay one later, keep it here and add it to an ordinary collection. |
+| `DROPPED` | Games you played and decided to give up on. You can return to them at any time. |
 | `TRASH` | Games you will not play. |
 
 `TO REPLAY` and `RETIRED` still work for libraries that use them. For anything that is not a stage, such as co-op or replay plans, use an ordinary collection. It can coexist with any status.

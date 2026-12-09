@@ -25,7 +25,7 @@ const collections = [
   { id: 'test-backlog', name: 'BACKLOG', added: [900005, 900007, 900010] },
   { id: 'test-maybe', name: 'MAYBE', added: [900002] },
   { id: 'test-to-replay', name: 'TO REPLAY', added: [900013] },
-  { id: 'test-caught-up', name: 'CAUGHT UP', added: [900006] },
+  { id: 'test-played', name: 'PLAYED', added: [900006] },
   { id: 'test-completed', name: 'COMPLETED', added: [900014, 900017] },
   { id: 'test-retired', name: 'RETIRED', added: [900016] },
   { id: 'test-dropped', name: 'DROPPED', added: [900009] },

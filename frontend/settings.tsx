@@ -62,11 +62,11 @@ const CONFLICTS_SHOWN = 5;
 // =====================================================================
 const GUIDE: { key: string; name: string; text: string }[] = [
   { key: 'playing', name: 'PLAYING', text: 'está jogando agora.' },
-  { key: 'on-hold', name: 'ON HOLD', text: 'começou, não terminou e quer voltar. Com as opções automáticas acima, o jogo pode entrar e sair sozinho.' },
+  { key: 'on-hold', name: 'ON HOLD', text: 'começou e quer voltar para terminar. Com as opções automáticas acima, o jogo pode entrar e sair sozinho.' },
   { key: 'backlog', name: 'BACKLOG', text: 'quer jogar e ainda não começou.' },
   { key: 'maybe', name: 'MAYBE', text: 'ainda não decidiu se vai jogar.' },
-  { key: 'caught-up', name: 'CAUGHT UP', text: 'jogou tudo o que já saiu e aguarda mais conteúdo: temporada nova, DLC ou atualização.' },
-  { key: 'completed', name: 'COMPLETED', text: 'terminou e não espera mais nada. Para rejogar depois, use também uma coleção comum.' },
+  { key: 'played', name: 'PLAYED', text: 'jogou e não tem uma meta pendente. Vale para jogos sem fim, multiplayer e jogos como serviço.' },
+  { key: 'completed', name: 'COMPLETED', text: 'terminou.' },
   { key: 'dropped', name: 'DROPPED', text: 'jogou e largou. Dá para voltar quando quiser.' },
   { key: 'trash', name: 'TRASH', text: 'não vai jogar.' },
 ];
@@ -170,21 +170,22 @@ function CollectionsSection() {
 }
 
 // =====================================================================
-// Mover para PLAYING ao abrir: qualquer status, menos COMPLETED
+// Mover para PLAYING ao abrir: mantém COMPLETED e PLAYED
 // =====================================================================
 function AutoPlaySection() {
   useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
-  const { playing, completed } = findAutoHoldStatuses();
+  const { playing, completed, played } = findAutoHoldStatuses();
   const on = getAutoPlay();
   const { moved } = getAutoPlayState();
   const name = playing?.name ?? 'PLAYING';
+  const stays = [completed?.name, played?.name].filter(Boolean);
 
   const description = !playing ? (
     'Precisa da coleção PLAYING como status.'
   ) : (
     <div>
       Ao abrir um jogo, ele vai para {playing.name}, mesmo sem status.
-      {completed && <> Só {completed.name} fica como está, para rejogar sem perder a marca.</>}
+      {stays.length > 0 && <> Jogos em {stays.join(' ou ')} mantêm o status.</>}
       {on && moved > 0 && (
         <div className="ss-set-moved">
           Nesta sessão: {plural(moved, 'jogo foi', 'jogos foram')} para {playing.name}.

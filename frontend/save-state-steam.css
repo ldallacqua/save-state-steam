@@ -6,7 +6,7 @@
   --ss-backlog:   #7a9cff;
   --ss-maybe:     #b48cf2;
   --ss-to-replay: #5ac8f5;
-  --ss-caught-up: #e2cd4f;
+  --ss-played: #e2cd4f;
   --ss-completed: #3ecfa8;
   --ss-retired:   #c4b08a;
   --ss-dropped:   #ef7b5a;
@@ -20,7 +20,7 @@
   --ss-backlog-fg:   #b4c6ff;
   --ss-maybe-fg:     #d6bfff;
   --ss-to-replay-fg: #a3e2fb;
-  --ss-caught-up-fg: #f3e6a0;
+  --ss-played-fg: #f3e6a0;
   --ss-completed-fg: #86e8cc;
   --ss-retired-fg:   #dccfb4;
   --ss-dropped-fg:   #ffb39c;
@@ -47,7 +47,7 @@
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="backlog"]   { --c: var(--ss-backlog);   --fg: var(--ss-backlog-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="maybe"]     { --c: var(--ss-maybe);     --fg: var(--ss-maybe-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="to-replay"] { --c: var(--ss-to-replay); --fg: var(--ss-to-replay-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="caught-up"] { --c: var(--ss-caught-up); --fg: var(--ss-caught-up-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="played"] { --c: var(--ss-played); --fg: var(--ss-played-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="completed"] { --c: var(--ss-completed); --fg: var(--ss-completed-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="retired"]   { --c: var(--ss-retired);   --fg: var(--ss-retired-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="dropped"]   { --c: var(--ss-dropped);   --fg: var(--ss-dropped-fg); }
@@ -167,7 +167,7 @@
 .ss-tile-accent[data-status="backlog"]{--c:var(--ss-backlog)} .ss-tile-accent[data-status="maybe"]{--c:var(--ss-maybe)}
 .ss-tile-accent[data-status="to-replay"]{--c:var(--ss-to-replay)} .ss-tile-accent[data-status="completed"]{--c:var(--ss-completed)}
 .ss-tile-accent[data-status="retired"]{--c:var(--ss-retired)} .ss-tile-accent[data-status="dropped"]{--c:var(--ss-dropped)}
-.ss-tile-accent[data-status="trash"]{--c:var(--ss-trash)} .ss-tile-accent[data-status="caught-up"]{--c:var(--ss-caught-up)}
+.ss-tile-accent[data-status="trash"]{--c:var(--ss-trash)} .ss-tile-accent[data-status="played"]{--c:var(--ss-played)}
 
 @media (prefers-reduced-motion: reduce) { .ss-badge, .ss-chip, .ss-chip-caret, .ss-menu, .ss-menu-item { transition: none !important; } }
 

@@ -57,7 +57,7 @@ const KNOWN: Record<string, { key: string; group: number; code: string }> = {
   'backlog':   { key: 'backlog',   group: 1, code: 'BL' },
   'maybe':     { key: 'maybe',     group: 1, code: 'MB' },
   'to-replay': { key: 'to-replay', group: 1, code: 'RP' },
-  'caught-up': { key: 'caught-up', group: 2, code: 'CU' },
+  played: { key: 'played', group: 2, code: 'PD' },
   'completed': { key: 'completed', group: 2, code: 'CP' },
   'retired':   { key: 'retired',   group: 2, code: 'RT' },
   'dropped':   { key: 'dropped',   group: 3, code: 'DR' },
