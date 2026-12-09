@@ -9,6 +9,7 @@ import * as Millennium from 'millennium';
 import { ComponentType, ReactElement, ReactNode } from 'react';
 import { getStatusDefs, getStatusesForApp, isStatusCollectionId, setStatusMany, StatusDef } from './collections';
 import { Boundary, customVars, ensureStyles, StatusIcon, useCollectionsVersion } from './components';
+import { markSeen, reportRenderError } from './diagnostics';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComp = ComponentType<any>;
@@ -223,7 +224,7 @@ function StatusSubmenuInner({ appids, parts }: StatusSubmenuProps) {
 
 function StatusSubmenu(props: StatusSubmenuProps) {
   return (
-    <Boundary where="menu do botão direito">
+    <Boundary where="menu do botão direito" surface="contextMenu">
       <StatusSubmenuInner {...props} />
     </Boundary>
   );
@@ -233,6 +234,7 @@ function StatusSubmenu(props: StatusSubmenuProps) {
 export function ContextMenuItems(p: ContextMenuProps): ReactNode[] | undefined {
   try {
     const parts = menuParts(p?.menu, p?.submenuKey);
+    markSeen('contextMenu', parts ? null : 'menu-parts');
     if (!parts) return undefined;
     const appids = (p.apps ?? []).map((a) => a?.appid).filter((id): id is number => typeof id === 'number');
     if (!appids.length || !getStatusDefs(true).length) return undefined;
@@ -246,6 +248,7 @@ export function ContextMenuItems(p: ContextMenuProps): ReactNode[] | undefined {
     ];
   } catch (e) {
     console.error('[save-state-steam] menu do botão direito', e);
+    reportRenderError('contextMenu', e);
     return undefined;
   }
 }

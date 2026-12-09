@@ -30,3 +30,26 @@ html, body { margin: 0; min-height: 100%; background: #151e2b; color: #e2e8ef; }
 .h-actions { display: flex; align-items: center; }
 .h-action { width: 32px; height: 32px; flex: none; box-sizing: border-box; display: grid; place-items: center; margin-inline-end: 10px; border-radius: 4px; background: #273448; }
 #results { padding: 12px; font: 12px/1.4 monospace; white-space: pre-wrap; }
+/* Imitação do drawer de configurações do Millennium. Medido na tela do usuário (125%): cards de
+   ≈338px com 6px entre eles. As regras do Field vêm do sp.css da Steam (versão DesktopUI). */
+.h-settings {
+  box-sizing: border-box; width: 362px; margin: 16px; padding: 12px; display: flex; flex-direction: column; gap: 6px;
+  background: #171a21; font-family: "Motiva Sans", "Segoe UI", Arial, sans-serif; color: #dcdedf;
+}
+.h-settings .Field { display: flex; flex-direction: row; column-gap: 12px; position: relative; border-radius: 2px; background: #23262e; padding: 12px 12px 12px calc(12px + var(--indent-level) * 20px); }
+.h-settings .FieldLeftColumn { align-self: center; flex-grow: 1; min-width: 0; }
+.h-settings .FieldRightColumn { flex-shrink: 0; max-width: 50%; }
+.h-settings .FieldLabelRow { display: flex; align-items: center; }
+.h-settings .WithChildrenBelow .FieldLabelRow { margin-bottom: 6px; }
+.h-settings .FieldLabel { flex-grow: 1; font-size: 14px; line-height: 18px; color: #dcdedf; word-break: break-word; }
+.h-settings .FieldDescription { margin-top: 4px; font-size: 12px; line-height: 16px; color: #8b929a; }
+.h-settings .WithChildrenBelow .FieldChildrenWithIcon + .FieldDescription { margin-top: 6px; }
+.h-settings .FieldChildrenWithIcon { display: flex; flex-wrap: nowrap; flex-shrink: 0; max-width: 100%; }
+.h-settings .FieldChildrenInner { display: flex; flex-grow: 1; flex-shrink: 0; min-width: 0; max-width: 100%; }
+.h-dialog-button { box-sizing: border-box; height: 34px; padding: 0 16px; border: 0; border-radius: 2px; background: #3d4450; color: #dcdedf; font: 14px/1 "Motiva Sans", "Segoe UI", sans-serif; cursor: pointer; }
+.h-dialog-button:disabled { opacity: .5; cursor: default; }
+.h-toggle { position: relative; flex: none; width: 42px; height: 24px; padding: 0; border: 0; border-radius: 12px; background: #3d4450; cursor: pointer; }
+.h-toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #b8bcbf; transition: left .12s; }
+.h-toggle[aria-checked="true"] { background: #1a9fff; }
+.h-toggle[aria-checked="true"]::after { left: 21px; background: #fff; }
+.h-toggle:disabled { opacity: .4; cursor: default; }

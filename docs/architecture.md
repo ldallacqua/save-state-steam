@@ -16,6 +16,8 @@ flowchart LR
 
 The Lua backend patches three points in Steam's Library bundle. The patch looks up `SaveStateHooks` only when Millennium exposes its plugin registry. A missing row badge or picker renders an empty extension slot. A missing context menu hook leaves Steam's menu in place. The frontend checks that the collection store is ready before reading getters that depend on data loaded from Steam storage.
 
+`frontend/diagnostics.ts` turns these fallbacks into a visible state. A patch only runs when Steam renders its part of the UI, so each inserted component reports when Steam calls it and when it takes a fallback path. Error boundaries report caught errors. The method hooks for exclusive statuses, the adult filter, and the keyboard pause expose their install state. The settings panel lists each integration and copies a report with the extension, Millennium, and Steam versions. The report leaves out game and collection names.
+
 `scripts/check-patches.js` checks that each patch matches exactly once in an installed build and that the transformed JavaScript parses. The browser harness tests the plugin bundle against a local simulation. A live Steam smoke test covers client behavior the simulation cannot reproduce.
 
 ## Status updates

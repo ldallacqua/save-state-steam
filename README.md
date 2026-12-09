@@ -18,7 +18,7 @@ _Preview generated from the test harness with fictional games._
 | Game details | A status picker next to the Play controls. |
 | Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **Sem status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
 | Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
-| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. |
+| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. A **Diagnóstico** section shows which Steam integrations are active in the current session and copies a report for bug reports. |
 
 The default collection names are `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings. The current interface labels are in Portuguese (Brazil).
 
@@ -58,7 +58,7 @@ On Linux, the browser installer accepts `--with-deps` to set up missing system l
 | --- | --- |
 | `npm run verify` | Type-checks the frontend, builds the real package, and runs the browser suite. |
 | `npm run build` | Writes the `.star` archive and its extracted frontend bundle to `dist/`. |
-| `npm run shots` | Generates the picker and conflict previews in `test/out/`. |
+| `npm run shots` | Generates the picker, conflict, and settings previews in `test/out/`. |
 | `npm run check-patches -- "<Steam folder>"` | Checks the hooks against one installed Steam build. |
 | `npm run install-plugin` | Builds and installs the package in the detected Millennium installation. |
 

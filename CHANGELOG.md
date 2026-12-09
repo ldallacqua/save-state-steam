@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added a **Diagnóstico** section to the extension settings. It shows which Steam integrations are active in the current session, explains how to check the ones that have not appeared yet, and copies a report with the extension, Millennium, and Steam versions for bug reports.
+- Redesigned the extension settings for Millennium's narrow settings drawer. Status collections are one compact list with their icons and game counts, conflicts appear inside that list, the adult-game list opens inside its own setting, and diagnostic details open on demand.
+
 ## 0.2.0
 
 - Renamed Shelf Status to **Save State for Steam** and migrated local settings to the new package namespace.

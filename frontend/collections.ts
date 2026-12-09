@@ -155,6 +155,11 @@ function statusCollections(collections = staticCollections()): SteamCollection[]
   return collections.filter((c) => isStatusCollection(c, o));
 }
 
+/** Visual, grupo e ordem de uma coleção (também para coleções que não são status, no painel). */
+export function describeCollection(c: SteamCollection): StatusDef {
+  return toDef(c);
+}
+
 function toDef(c: SteamCollection): StatusDef {
   const s = slug(c.displayName);
   const known = KNOWN[s];
@@ -285,7 +290,14 @@ export function getConflicts(): { appid: number; name: string; statuses: string[
 // tiramos ele das outras coleções-status.
 let suppressEnforce = false;
 let patchState: 'pending' | 'ok' | 'failed' = 'pending';
+/** Coleções com a cópia travada de AddApps: o exclusivo pelo "Adicionar a" só vale depois de reiniciar. */
+let lockedCollections: string[] = [];
 const PATCHED = '__saveStatePatched';
+
+/** Para o diagnóstico: estado do gancho em AddApps. */
+export function getExclusiveHookState(): { state: typeof patchState; locked: readonly string[] } {
+  return { state: patchState, locked: lockedCollections };
+}
 
 type AfterHook = (self: DragDropCollection, args: unknown[]) => void;
 
@@ -345,6 +357,7 @@ function installExclusivePatch(collections: SteamCollection[]) {
     const d = Object.getOwnPropertyDescriptor(c, 'AddApps');
     return d && !d.configurable && !d.writable;
   });
+  lockedCollections = locked.map((c) => c.displayName);
   if (locked.length) {
     console.warn(
       '[save-state-steam] status exclusivo pelo menu "Adicionar a" só vale depois de recarregar a Steam para:',

@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { root, pluginId } = require('../scripts/starlight');
+const { root, pluginId, pluginVersion } = require('../scripts/starlight');
 const fixture = require('./fixtures/library');
 
 const modules = {
@@ -39,6 +39,7 @@ const html = `<!doctype html>
   })();
   window.__DATA = ${data};
   window.__PLUGIN_ID = ${JSON.stringify(pluginId())};
+  window.__PLUGIN_VERSION = ${JSON.stringify(pluginVersion())};
 </script>
 <script>${runtime}</script>
 <script>"use strict";

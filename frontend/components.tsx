@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { getStatusDefs, getStatusesForApp, getVersion, setStatus, StatusDef, subscribe } from './collections';
+import { markSeen, reportRenderError, type Surface } from './diagnostics';
 import { STATUS_ICONS } from './status-icons';
 import { pauseSteamKeyboardSimulator } from './steam-keyboard';
 import { SAVE_STATE_CSS } from './styles.generated';
@@ -74,13 +75,14 @@ export function StatusIcon({ status }: { status: string }) {
 }
 
 // ---------- proteção: um erro nosso nunca pode derrubar a lista de jogos ----------
-export class Boundary extends Component<{ where: string; children?: ReactNode }, { failed: boolean }> {
+export class Boundary extends Component<{ where: string; surface?: Surface; children?: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   componentDidCatch(error: unknown) {
     console.error(`[save-state-steam] erro em ${this.props.where}`, error);
+    if (this.props.surface) reportRenderError(this.props.surface, error);
   }
   render() {
     return this.state.failed ? null : this.props.children;
@@ -118,8 +120,9 @@ function RowBadgeInner({ item }: RowBadgeProps) {
 }
 
 export function RowBadge(props: RowBadgeProps) {
+  markSeen('rowBadge');
   return (
-    <Boundary where="selo da lista">
+    <Boundary where="selo da lista" surface="rowBadge">
       <RowBadgeInner {...props} />
     </Boundary>
   );
@@ -374,8 +377,9 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
 }
 
 export function StatusPicker(props: StatusPickerProps) {
+  markSeen('statusPicker', typeof (window as any).SP_REACTDOM?.createPortal === 'function' ? null : 'no-portal');
   return (
-    <Boundary where="seletor de status">
+    <Boundary where="seletor de status" surface="statusPicker">
       <StatusPickerInner {...props} />
     </Boundary>
   );

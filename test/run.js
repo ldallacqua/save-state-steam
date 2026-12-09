@@ -5,17 +5,26 @@ const { chromium } = require('playwright');
 const out = path.join(__dirname, 'out');
 const harness = pathToFileURL(path.join(out, 'harness.html')).href;
 
+const menuOpen = '.ss-menu[data-open="true"]';
+const settingsReady = 'body[data-ready="true"]';
+const SHOTS = [
+  { mode: 'visual', ready: menuOpen },
+  { mode: 'conflict', ready: menuOpen },
+  ...['settings-fresh', 'settings', 'settings-problems', 'settings-copy-failed'].map((mode) => ({ mode, ready: settingsReady, element: '.h-settings' })),
+];
+
 async function main() {
   const executablePath = process.env.CHROMIUM_PATH;
   const browser = await chromium.launch({ executablePath });
   try {
     if (process.argv.includes('--shots')) {
-      for (const mode of ['visual', 'conflict']) {
+      for (const shot of SHOTS) {
         // Fresh page so the plugin starts with a fresh collection store in each view.
         const preview = await browser.newPage({ viewport: { width: 1180, height: 800 } });
-        await preview.goto(harness + '#' + mode);
-        await preview.locator('.ss-menu[data-open="true"]').waitFor({ timeout: 10000 });
-        await preview.screenshot({ path: path.join(out, mode + '.png'), animations: 'disabled' });
+        await preview.goto(harness + '#' + shot.mode);
+        await preview.locator(shot.ready).waitFor({ timeout: 10000 });
+        const target = shot.element ? preview.locator(shot.element) : preview;
+        await target.screenshot({ path: path.join(out, shot.mode + '.png'), animations: 'disabled' });
         await preview.close();
       }
     } else {
