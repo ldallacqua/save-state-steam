@@ -6,11 +6,18 @@ const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const packageDir = path.join(root, 'node_modules', '@steambrew', 'starlight');
 
+const manifest = () => fs.readFileSync(path.join(root, 'millennium.toml'), 'utf8');
+
 function pluginId() {
-  const manifest = fs.readFileSync(path.join(root, 'millennium.toml'), 'utf8');
-  const id = manifest.match(/^id\s*=\s*"([a-z0-9.-]+)"\s*$/m)?.[1];
+  const id = manifest().match(/^id\s*=\s*"([a-z0-9.-]+)"\s*$/m)?.[1];
   if (!id) throw new Error('Missing or invalid plugin ID in millennium.toml.');
   return id;
+}
+
+function pluginVersion() {
+  const version = manifest().match(/^version\s*=\s*"([^"]+)"\s*$/m)?.[1];
+  if (!version) throw new Error('Missing plugin version in millennium.toml.');
+  return version;
 }
 
 function starlight(args, options = {}) {
@@ -40,4 +47,4 @@ function starlight(args, options = {}) {
 }
 
 if (require.main === module) starlight(process.argv.slice(2), { stdio: 'inherit' });
-module.exports = { root, pluginId, starlight };
+module.exports = { root, pluginId, pluginVersion, starlight };

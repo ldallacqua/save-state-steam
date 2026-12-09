@@ -9,6 +9,10 @@ import * as Millennium from 'millennium';
 import { ComponentType, ReactElement, ReactNode } from 'react';
 import { getStatusDefs, getStatusesForApp, isStatusCollectionId, setStatusMany, StatusDef } from './collections';
 import { Boundary, customVars, ensureStyles, StatusIcon, useCollectionsVersion } from './components';
+import { markSeen, reportRenderError } from './diagnostics';
+import { strings } from './localization';
+
+const { common: labels, contextMenu: text } = strings;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComp = ComponentType<any>;
@@ -151,7 +155,7 @@ function StatusSubmenuInner({ appids, parts }: StatusSubmenuProps) {
 
   // Linha-pai: "[ícone] Status ........ BACKLOG ▸"
   const labelKey = common ? common.key : common === null ? 'none' : conflictIds ? 'conflict' : 'mixed';
-  const labelValue = common ? common.name : common === null ? 'Nenhum' : conflictIds ? 'Conflito' : 'Vários';
+  const labelValue = common ? common.name : common === null ? text.none : conflictIds ? text.conflict : text.mixed;
   const label = (
     <span ref={styleRef} className="ss-ctx-label">
       <span
@@ -162,7 +166,7 @@ function StatusSubmenuInner({ appids, parts }: StatusSubmenuProps) {
       >
         <StatusIcon status={labelKey === 'mixed' ? 'none' : labelKey} />
       </span>
-      <span className="ss-ctx-label-text">Status</span>
+      <span className="ss-ctx-label-text">{labels.status}</span>
       <span className="ss-ctx-label-value">{labelValue}</span>
     </span>
   );
@@ -182,7 +186,7 @@ function StatusSubmenuInner({ appids, parts }: StatusSubmenuProps) {
         className="ss-ctx-item"
         data-status={d.key}
         data-conflict={conflictIds?.has(d.collectionId) ? 'true' : undefined}
-        title={checked === 'mixed' && total > 1 ? `${n} de ${total} jogos` : undefined}
+        title={checked === 'mixed' && total > 1 ? text.selectedCount(n, total) : undefined}
         role="menuitemradio"
         aria-checked={checked}
         selected={checked === 'true'}
@@ -207,13 +211,13 @@ function StatusSubmenuInner({ appids, parts }: StatusSubmenuProps) {
       className="ss-ctx-item"
       data-status="none"
       role="menuitemradio"
-      title={none === 'mixed' ? `${nNone} de ${total} jogos` : undefined}
+      title={none === 'mixed' ? text.selectedCount(nNone, total) : undefined}
       aria-checked={none}
       selected={none === 'true'}
       onSelected={choose(null)}
     >
       <span ref={styleRef} className="ss-ctx-icon" aria-hidden="true" />
-      <span className="ss-ctx-name">Sem status</span>
+      <span className="ss-ctx-name">{labels.noStatus}</span>
       <span className="ss-ctx-check" aria-hidden="true" />
     </MenuItem>,
   );
@@ -223,7 +227,7 @@ function StatusSubmenuInner({ appids, parts }: StatusSubmenuProps) {
 
 function StatusSubmenu(props: StatusSubmenuProps) {
   return (
-    <Boundary where="menu do botão direito">
+    <Boundary where="menu do botão direito" surface="contextMenu">
       <StatusSubmenuInner {...props} />
     </Boundary>
   );
@@ -233,6 +237,7 @@ function StatusSubmenu(props: StatusSubmenuProps) {
 export function ContextMenuItems(p: ContextMenuProps): ReactNode[] | undefined {
   try {
     const parts = menuParts(p?.menu, p?.submenuKey);
+    markSeen('contextMenu', parts ? null : 'menu-parts');
     if (!parts) return undefined;
     const appids = (p.apps ?? []).map((a) => a?.appid).filter((id): id is number => typeof id === 'number');
     if (!appids.length || !getStatusDefs(true).length) return undefined;
@@ -246,6 +251,7 @@ export function ContextMenuItems(p: ContextMenuProps): ReactNode[] | undefined {
     ];
   } catch (e) {
     console.error('[save-state-steam] menu do botão direito', e);
+    reportRenderError('contextMenu', e);
     return undefined;
   }
 }

@@ -16,11 +16,32 @@ _Preview generated from the test harness with fictional games._
 | --- | --- |
 | Library sidebar | A colored icon beside each game that has a status. |
 | Game details | A status picker next to the Play controls. |
-| Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **Sem status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
+| Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **No status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
 | Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
-| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. |
+| Move to PLAYING on launch | Optional. Opening a game can move it to `PLAYING`, even if it has no status. Games in `PLAYED` or `COMPLETED` keep their status. Software and tools never get a status. |
+| Automatic pause | Optional. A game in `PLAYING` that you have not opened for the chosen number of days (14 to 90) moves to `ON HOLD`, including games you moved there by hand from `PLAYED`. With move to `PLAYING` on launch, it comes back when you open it again. |
+| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. **Diagnostics** shows which Steam integrations are active in the current session and lets you copy a report. |
 
-The default collection names are `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings. The current interface labels are in Portuguese (Brazil).
+The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `PLAYED`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings.
+
+The interface follows the Steam client language. It supports English and Brazilian Portuguese, with English as the fallback. Collection names appear as you named them in Steam.
+
+### Suggested setup
+
+If you are not sure how to organize your library, start with these eight statuses. They are only a suggestion: use any names and collections that suit you. The same guide is in the extension settings under **How to use each status**.
+
+| Status | Use it for |
+| --- | --- |
+| `PLAYING` | Games you are playing now. |
+| `ON HOLD` | Games you started and want to return to finish. With both automatic options on, games move here and back by themselves. |
+| `BACKLOG` | Games you want to play and have not started. |
+| `MAYBE` | Games you have not decided about. |
+| `PLAYED` | Games you have played with no pending goal. This includes endless, multiplayer, and live-service games, as well as unfinished games you are happy to leave where they are. They keep this status when opened. |
+| `COMPLETED` | Games you finished. To replay one later, keep it here and add it to an ordinary collection. |
+| `DROPPED` | Games you played and decided to give up on. You can return to them at any time. |
+| `TRASH` | Games you will not play. |
+
+`TO REPLAY` and `RETIRED` still work for libraries that use them. For anything that is not a stage, such as co-op or replay plans, use an ordinary collection. It can coexist with any status.
 
 ## Install
 
@@ -58,7 +79,7 @@ On Linux, the browser installer accepts `--with-deps` to set up missing system l
 | --- | --- |
 | `npm run verify` | Type-checks the frontend, builds the real package, and runs the browser suite. |
 | `npm run build` | Writes the `.star` archive and its extracted frontend bundle to `dist/`. |
-| `npm run shots` | Generates the picker and conflict previews in `test/out/`. |
+| `npm run shots` | Generates the picker, conflict, and settings previews in `test/out/`. |
 | `npm run check-patches -- "<Steam folder>"` | Checks the hooks against one installed Steam build. |
 | `npm run install-plugin` | Builds and installs the package in the detected Millennium installation. |
 

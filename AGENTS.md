@@ -17,6 +17,8 @@ These instructions apply to contributors using any editor, coding assistant, or 
 | Browser preferences and legacy migration | `frontend/preferences.ts` |
 | Picker, badges, and right-click menu | `frontend/components.tsx`, `frontend/context-menu.tsx`, `frontend/save-state-steam.css` |
 | Adult filtering and the settings panel | `frontend/adult-filter.ts`, `frontend/settings.tsx` |
+| Integration diagnostics and the bug report | `frontend/diagnostics.ts` |
+| Automatic moves: to PLAYING on launch, and the pause to ON HOLD | `frontend/auto-hold.ts` |
 | Reproduction and behavior checks | `test/harness-runtime.js`, `test/fixtures/library.js` |
 
 ## Integration invariants
@@ -24,6 +26,7 @@ These instructions apply to contributors using any editor, coding assistant, or 
 - Read collection getters through the readiness check. The store object can exist before the data that its getters dereference.
 - Keep Steam responsible for collection writes and cloud synchronization. Use the existing collection methods and keep common collections independent of status changes.
 - Preserve the native menu fallback, individual error boundaries, and idempotent method hooks. Recheck the installed client with `npm run check-patches -- "<Steam folder>"` when changing the Lua patches.
+- Report each new integration point to `frontend/diagnostics.ts` so the settings panel can show it. Keep game and collection names out of the copied report.
 - Keep the collection index and its invalidation together. A sync can replace members without changing the count. Add a focused regression case to the fixture suite when changing that behavior.
 - Keep `millennium.toml` as the source for the package ID. The old storage prefix remains only for migration and its tests. Preserve current preferences when migrating.
 - Edit the CSS source and regenerate it through the scripts. Keep Steam files, live-library exports, browser profiles, bundles, and screenshots captured from personal accounts out of Git.

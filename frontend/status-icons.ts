@@ -35,6 +35,8 @@ export const STATUS_ICONS: Record<string, IconShape[]> = {
   ],
   // seta circular anti-horária
   'to-replay': [{ d: 'M3 8a5 5 0 1 0 1.5-3.6' }, { d: 'M3 2.5v2.8h2.8' }],
+  // laço de infinito
+  played: [{ d: 'M8 8c-1.2-1.6-2.3-2.5-3.6-2.5a2.5 2.5 0 0 0 0 5c1.3 0 2.4-.9 3.6-2.5zm0 0c1.2 1.6 2.3 2.5 3.6 2.5a2.5 2.5 0 0 0 0-5c-1.3 0-2.4.9-3.6 2.5z' }],
   // círculo com check
   completed: [{ d: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 1 0 0-11z' }, { d: 'M5.5 8.2l1.8 1.8 3.2-3.8' }],
   // caixa de arquivo morto

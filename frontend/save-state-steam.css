@@ -6,6 +6,7 @@
   --ss-backlog:   #7a9cff;
   --ss-maybe:     #b48cf2;
   --ss-to-replay: #5ac8f5;
+  --ss-played: #e2cd4f;
   --ss-completed: #3ecfa8;
   --ss-retired:   #c4b08a;
   --ss-dropped:   #ef7b5a;
@@ -19,6 +20,7 @@
   --ss-backlog-fg:   #b4c6ff;
   --ss-maybe-fg:     #d6bfff;
   --ss-to-replay-fg: #a3e2fb;
+  --ss-played-fg: #f3e6a0;
   --ss-completed-fg: #86e8cc;
   --ss-retired-fg:   #dccfb4;
   --ss-dropped-fg:   #ffb39c;
@@ -39,17 +41,18 @@
 }
 
 /* ---------- per-status resolved tokens (set on any element with data-status) ---------- */
-.ss-badge, .ss-chip, .ss-menu-item, .ss-ctx-item, .ss-ctx-label-icon { --c: var(--ss-none); --fg: var(--ss-text-dim); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="playing"]   { --c: var(--ss-playing);   --fg: var(--ss-playing-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="on-hold"]   { --c: var(--ss-on-hold);   --fg: var(--ss-on-hold-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="backlog"]   { --c: var(--ss-backlog);   --fg: var(--ss-backlog-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="maybe"]     { --c: var(--ss-maybe);     --fg: var(--ss-maybe-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="to-replay"] { --c: var(--ss-to-replay); --fg: var(--ss-to-replay-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="completed"] { --c: var(--ss-completed); --fg: var(--ss-completed-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="retired"]   { --c: var(--ss-retired);   --fg: var(--ss-retired-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="dropped"]   { --c: var(--ss-dropped);   --fg: var(--ss-dropped-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="trash"]     { --c: var(--ss-trash);     --fg: var(--ss-trash-fg); }
-:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon)[data-status="conflict"]  { --c: var(--ss-conflict);  --fg: var(--ss-conflict-fg); }
+.ss-badge, .ss-chip, .ss-menu-item, .ss-ctx-item, .ss-ctx-label-icon, .ss-set-row, .ss-guide-row { --c: var(--ss-none); --fg: var(--ss-text-dim); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="playing"]   { --c: var(--ss-playing);   --fg: var(--ss-playing-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="on-hold"]   { --c: var(--ss-on-hold);   --fg: var(--ss-on-hold-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="backlog"]   { --c: var(--ss-backlog);   --fg: var(--ss-backlog-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="maybe"]     { --c: var(--ss-maybe);     --fg: var(--ss-maybe-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="to-replay"] { --c: var(--ss-to-replay); --fg: var(--ss-to-replay-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="played"] { --c: var(--ss-played); --fg: var(--ss-played-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="completed"] { --c: var(--ss-completed); --fg: var(--ss-completed-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="retired"]   { --c: var(--ss-retired);   --fg: var(--ss-retired-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="dropped"]   { --c: var(--ss-dropped);   --fg: var(--ss-dropped-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="trash"]     { --c: var(--ss-trash);     --fg: var(--ss-trash-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="conflict"]  { --c: var(--ss-conflict);  --fg: var(--ss-conflict-fg); }
 
 /* ---------- sidebar badge (ícone) ---------- */
 .ss-icon { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -152,7 +155,7 @@
 /* etiqueta de texto (não depende de cor): o jogo está nesta coleção agora */
 .ss-menu-item[data-member="true"] .ss-menu-label { flex: 0 1 auto; }
 .ss-menu-item[data-member="true"] .ss-menu-label::after {
-  content: "ATUAL"; display: inline-block; margin-left: 8px; padding: 2px 5px; vertical-align: 1px; border-radius: 3px;
+  content: attr(data-member-label); display: inline-block; margin-left: 8px; padding: 2px 5px; vertical-align: 1px; border-radius: 3px;
   font: 700 9px/1 var(--ss-font); letter-spacing: .08em; color: var(--ss-conflict-fg);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ss-conflict) 70%, transparent);
 }
@@ -164,9 +167,95 @@
 .ss-tile-accent[data-status="backlog"]{--c:var(--ss-backlog)} .ss-tile-accent[data-status="maybe"]{--c:var(--ss-maybe)}
 .ss-tile-accent[data-status="to-replay"]{--c:var(--ss-to-replay)} .ss-tile-accent[data-status="completed"]{--c:var(--ss-completed)}
 .ss-tile-accent[data-status="retired"]{--c:var(--ss-retired)} .ss-tile-accent[data-status="dropped"]{--c:var(--ss-dropped)}
-.ss-tile-accent[data-status="trash"]{--c:var(--ss-trash)}
+.ss-tile-accent[data-status="trash"]{--c:var(--ss-trash)} .ss-tile-accent[data-status="played"]{--c:var(--ss-played)}
 
 @media (prefers-reduced-motion: reduce) { .ss-badge, .ss-chip, .ss-chip-caret, .ss-menu, .ss-menu-item { transition: none !important; } }
+
+/* ---------- painel de configurações (drawer do Millennium) ---------- */
+/* Cada Field é um card #23262e com ≈240px úteis; label 14/18, descrição 12/16 #8b929a.
+   As listas ficam dentro de um card só, com linhas de 32px e divisórias finas. */
+.ss-set, .ss-diag { flex: 1 1 auto; min-width: 0; font-family: var(--ss-font); }
+.ss-set-row { display: flex; align-items: center; gap: 8px; min-height: 32px; border-top: 1px solid rgba(255,255,255,.06); }
+.ss-set-row:first-child { border-top: 0; }
+.ss-set-icon {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; color: var(--c);
+}
+/* desligada: anel vazado, a mesma marca de "sem status" do resto da extensão */
+.ss-set-row[data-on="false"] .ss-set-icon::before {
+  content: ""; width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 50%; opacity: .6;
+}
+.ss-set-title { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 5px; }
+.ss-set-name {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 500 13px/18px var(--ss-font); color: var(--ss-text);
+}
+.ss-set-row[data-on="false"] .ss-set-name { font-weight: 400; color: var(--ss-text-dim); }
+/* "(12)" logo depois do nome, como a Steam mostra nas coleções */
+.ss-set-count { flex: none; font: 12px/18px var(--ss-font); font-variant-numeric: tabular-nums; color: var(--ss-text-dim); }
+.ss-set-empty { font: 12px/16px var(--ss-font); color: #8b929a; }
+.ss-set-moved { margin-top: 6px; color: var(--ss-text); }
+/* sugestão de uso: um status por linha, com o ícone e o nome na cor dele */
+.ss-guide { margin-top: 8px; padding: 8px 10px; border-radius: 3px; background: rgba(0,0,0,.2); font: 12px/16px var(--ss-font); color: #8b929a; }
+.ss-guide p { margin: 0; }
+.ss-guide ul { margin: 6px 0; padding: 0; list-style: none; }
+.ss-guide-row { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; color: var(--ss-text); }
+.ss-guide-row .ss-set-icon { margin-top: 1px; }
+.ss-guide-row strong { font-weight: 600; color: var(--fg); }
+.ss-set-note {
+  margin-top: 8px; padding: 8px 10px; border-radius: 3px;
+  font: 12px/16px var(--ss-font); color: var(--ss-conflict-fg);
+  background: color-mix(in srgb, var(--ss-conflict) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ss-conflict) 45%, transparent);
+}
+.ss-set-note strong { font-weight: 600; }
+.ss-set-note ul { margin: 6px 0 0; padding: 0; list-style: none; color: var(--ss-text); }
+.ss-set-note li + li { margin-top: 2px; }
+.ss-set-note li span { color: var(--ss-text-dim); }
+/* link de texto (a cor de link da Steam): ações secundárias sem ocupar um card */
+/* 24px de altura para o clique (WCAG 2.5.8); a margem negativa devolve o espaço extra */
+.ss-set-link {
+  appearance: none; -webkit-appearance: none; display: flex; align-items: center; width: fit-content; min-height: 24px;
+  margin: 2px 0 -4px; padding: 0;
+  border: 0; background: none; cursor: pointer; text-align: left;
+  font: 500 12px/16px var(--ss-font); color: var(--ss-focus);
+  text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px;
+}
+.ss-set-link:hover { color: #8fd3fb; text-decoration-color: currentColor; }
+.ss-set-link:focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; border-radius: 2px; }
+.ss-set-games {
+  margin: 6px 0 0; padding: 6px 8px; max-height: 168px; overflow: auto; list-style: none; border-radius: 3px;
+  background: rgba(0,0,0,.2); color: var(--ss-text);
+}
+.ss-set-games li { padding: 2px 0; }
+
+/* diagnóstico: estado em texto + ponto. O texto carrega o significado; a cor só reforça.
+   Cheio = sabemos o estado. Anel vazado = ainda não deu para saber (tracejado a 8px vira borrão). */
+.ss-diag-status {
+  --c: var(--ss-none); --fg: var(--ss-text-dim);
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  font: 500 12px/16px var(--ss-font); color: var(--fg); white-space: nowrap;
+}
+.ss-diag-status::before { content: ""; flex: none; box-sizing: border-box; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.ss-diag-status[data-tone="ok"]    { --c: var(--ss-playing);  --fg: var(--ss-playing-fg); }
+.ss-diag-status[data-tone="warn"]  { --c: var(--ss-on-hold);  --fg: var(--ss-on-hold-fg); }
+.ss-diag-status[data-tone="error"] { --c: var(--ss-conflict); --fg: var(--ss-conflict-fg); }
+.ss-diag-status[data-tone="off"]::before { opacity: .7; }
+.ss-diag-status[data-tone="waiting"]::before { background: none; border: 1.5px solid currentColor; opacity: .8; }
+.ss-diag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.ss-diag-head .ss-diag-status { font-size: 13px; }
+.ss-diag-head .ss-set-link { margin: 0; flex: none; }
+.ss-diag-tip { margin: 2px 0 0; font: 12px/16px var(--ss-font); color: #8b929a; }
+.ss-diag-list { margin: 8px 0 0; padding: 0; list-style: none; }
+.ss-diag-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.ss-diag-label { flex: 1 1 0; min-width: 0; font: 12px/16px var(--ss-font); color: var(--ss-text); }
+.ss-diag-hint { flex: 0 0 100%; margin: 4px 0 0; font: 12px/16px var(--ss-font); color: #8b929a; }
+.ss-diag-report {
+  margin: 8px 0 0; padding: 8px 10px; max-height: 200px; overflow: auto; border-radius: 3px;
+  background: rgba(0,0,0,.28); border: 1px solid var(--ss-border); color: var(--ss-text);
+  font: 11px/1.45 Consolas, "Cascadia Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  user-select: text; -webkit-user-select: text; cursor: text;
+}
 
 /* ---------- context menu (Status submenu) ---------- */
 /* Steam's menu is #3d4450 and inverts to #dcdedf on hover. Everything here follows

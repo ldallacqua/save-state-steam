@@ -11,9 +11,13 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { getStatusDefs, getStatusesForApp, getVersion, setStatus, StatusDef, subscribe } from './collections';
+import { markSeen, reportRenderError, type Surface } from './diagnostics';
+import { strings } from './localization';
 import { STATUS_ICONS } from './status-icons';
 import { pauseSteamKeyboardSimulator } from './steam-keyboard';
 import { SAVE_STATE_CSS } from './styles.generated';
+
+const { common, picker: text } = strings;
 
 // ---------- CSS: injetado uma vez por documento (a Steam desenha em janelas separadas) ----------
 const styledDocs = new WeakSet<Document>();
@@ -74,13 +78,14 @@ export function StatusIcon({ status }: { status: string }) {
 }
 
 // ---------- proteção: um erro nosso nunca pode derrubar a lista de jogos ----------
-export class Boundary extends Component<{ where: string; children?: ReactNode }, { failed: boolean }> {
+export class Boundary extends Component<{ where: string; surface?: Surface; children?: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   componentDidCatch(error: unknown) {
     console.error(`[save-state-steam] erro em ${this.props.where}`, error);
+    if (this.props.surface) reportRenderError(this.props.surface, error);
   }
   render() {
     return this.state.failed ? null : this.props.children;
@@ -110,7 +115,7 @@ function RowBadgeInner({ item }: RowBadgeProps) {
       data-status={conflict ? 'conflict' : def.key}
       data-code={conflict ? '!' : def.code}
       style={conflict ? undefined : customVars(def)}
-      title={conflict ? `Em mais de uma coleção: ${statuses.map((s) => s.name).join(' + ')}` : def.name}
+      title={conflict ? text.conflictTitle(statuses.map((s) => s.name).join(' + ')) : def.name}
     >
       <StatusIcon status={conflict ? 'conflict' : def.key} />
     </span>
@@ -118,8 +123,9 @@ function RowBadgeInner({ item }: RowBadgeProps) {
 }
 
 export function RowBadge(props: RowBadgeProps) {
+  markSeen('rowBadge');
   return (
-    <Boundary where="selo da lista">
+    <Boundary where="selo da lista" surface="rowBadge">
       <RowBadgeInner {...props} />
     </Boundary>
   );
@@ -265,7 +271,7 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
   const memberIds = new Set(current.map((d) => d.collectionId));
 
   const chipStatus = conflict ? 'conflict' : single ? single.key : 'none';
-  const chipLabel = conflict ? 'Em mais de uma coleção' : single ? single.name : 'Sem status';
+  const chipLabel = conflict ? text.conflict : single ? single.name : common.noStatus;
 
   const choose = (collectionId: string | null) => {
     setStatus(appid, collectionId);
@@ -295,7 +301,7 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
         <span className="ss-menu-dot" aria-hidden="true">
           <StatusIcon status={d.key} />
         </span>
-        <span className="ss-menu-label">{d.name}</span>
+        <span className="ss-menu-label" data-member-label={text.current}>{d.name}</span>
         <span className="ss-menu-count">{d.count}</span>
         <span className="ss-menu-check" aria-hidden="true" />
       </button>,
@@ -308,13 +314,13 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
         ref={menuRef}
         className="ss-menu"
         role="menu"
-        aria-label="Status do jogo"
+        aria-label={text.menuLabel}
         data-open={shown ? 'true' : 'false'}
         style={{ position: 'fixed', top: pos.top, right: pos.right, left: 'auto', maxHeight: pos.maxHeight }}
       >
         {conflict && (
           <div className="ss-menu-note">
-            Este jogo está em {current.length} coleções de status. Escolha uma para manter.
+            {text.chooseOne(current.length)}
           </div>
         )}
         {menuItems}
@@ -328,7 +334,7 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
           onClick={() => choose(null)}
         >
           <span className="ss-menu-dot" aria-hidden="true" />
-          <span className="ss-menu-label">Sem status</span>
+          <span className="ss-menu-label">{common.noStatus}</span>
           <span className="ss-menu-check" aria-hidden="true" />
         </button>
       </div>
@@ -343,7 +349,7 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
 
   return (
     <div className="ss-picker" data-open={open && shown ? 'true' : undefined}>
-      <span className="ss-picker-label" aria-hidden="true">Status</span>
+      <span className="ss-picker-label" aria-hidden="true">{common.status}</span>
       <button
         ref={chipRef}
         type="button"
@@ -352,7 +358,7 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
         style={single ? customVars(single) : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Status: ${conflict ? `em mais de uma coleção (${current.map((d) => d.name).join(', ')})` : chipLabel}`}
+        aria-label={conflict ? text.conflictLabel(current.map((d) => d.name).join(', ')) : text.statusLabel(chipLabel)}
         title={conflict ? current.map((d) => d.name).join(' + ') : undefined}
         onClick={() => (open ? close() : openMenu())}
         onKeyDown={(e) => {
@@ -374,8 +380,9 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
 }
 
 export function StatusPicker(props: StatusPickerProps) {
+  markSeen('statusPicker', typeof (window as any).SP_REACTDOM?.createPortal === 'function' ? null : 'no-portal');
   return (
-    <Boundary where="seletor de status">
+    <Boundary where="seletor de status" surface="statusPicker">
       <StatusPickerInner {...props} />
     </Boundary>
   );

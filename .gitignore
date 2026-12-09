@@ -2,7 +2,7 @@ node_modules/
 .millennium/
 dist/
 test/out/
-frontend/styles.generated.ts
+frontend/*.generated.ts
 .env
 .env.*
 *.log

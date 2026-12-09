@@ -54,6 +54,8 @@ export function isAdult(ov: Overview | null | undefined): boolean {
 export const isHidingAdult = () => hide;
 /** false = não deu para ligar o filtro nesta versão da Steam. */
 export const isAdultFilterAvailable = () => state !== 'failed';
+/** Para o diagnóstico: estado do gancho em BIsAppBlocked. */
+export const getAdultFilterState = () => state;
 
 /** Jogos adultos da biblioteca, em ordem alfabética (para a lista nas configurações). */
 export function getAdultGames(): { appid: number; name: string }[] {

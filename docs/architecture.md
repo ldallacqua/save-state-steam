@@ -16,6 +16,8 @@ flowchart LR
 
 The Lua backend patches three points in Steam's Library bundle. The patch looks up `SaveStateHooks` only when Millennium exposes its plugin registry. A missing row badge or picker renders an empty extension slot. A missing context menu hook leaves Steam's menu in place. The frontend checks that the collection store is ready before reading getters that depend on data loaded from Steam storage.
 
+`frontend/diagnostics.ts` turns these fallbacks into a visible state. A patch only runs when Steam renders its part of the UI, so each inserted component reports when Steam calls it and when it takes a fallback path. Error boundaries report caught errors. The method hooks for exclusive statuses, the adult filter, and the keyboard pause expose their install state. The settings panel lists each integration and copies a report with the extension, Millennium, and Steam versions. The report leaves out game and collection names.
+
 `scripts/check-patches.js` checks that each patch matches exactly once in an installed build and that the transformed JavaScript parses. The browser harness tests the plugin bundle against a local simulation. A live Steam smoke test covers client behavior the simulation cannot reproduce.
 
 ## Status updates
@@ -24,7 +26,19 @@ The plugin indexes membership once per collection revision so visible rows can r
 
 When a user chooses a status, the extension adds the game to the chosen collection before removing other status memberships. Ordinary collections remain separate. Steam controls persistence and synchronization.
 
+## Automatic moves
+
+`frontend/auto-hold.ts` holds two automations. Both are off by default and both read Steam's last-played date (`rt_last_time_played`).
+
+**Move to PLAYING on launch** stores the newest last-played date it has seen, measured on Steam's own clock. Turning it on records that value without moving anything. On each later check, a game with a newer date was opened since the last check, including on another PC while this Steam was closed. Such a game moves to `PLAYING` unless it is in `PLAYED`, `COMPLETED`, or more than one status. Only apps of the game type move. A non-Steam shortcut moves only when the user has already placed it in a status. Dates more than a day ahead of the local clock are ignored.
+
+**Automatic pause** applies when the user picks a number of days. It moves a game from `PLAYING` to `ON HOLD` after that many days without being opened. The countdown starts at the later of the last-played date and the moment the extension saw the game enter its status, so a game the user just placed in `PLAYING` is not paused because of an old date. A manual move from `PLAYED` starts the same countdown. Games in more than one status are left for the user.
+
+Moves go through the same collection methods as the picker, so Steam still persists and synchronizes them. The module checks on every collection change and once a minute, handling launches first so that a returning game joins the pause countdown at once. Each automation reports its own state to the diagnostics.
+
 ## Preferences and adult filtering
+
+The frontend selects English or Brazilian Portuguese from the Steam client language in SharedJSContext at startup. English is the fallback. The translation catalogs cover interface and diagnostic report text. Collection names still come from Steam.
 
 Preferences live under `save-state-steam:` in the Steam browser profile. `frontend/preferences.ts` copies legacy values only when the corresponding current preference is absent.
 
