@@ -65,7 +65,8 @@ const GUIDE: { key: string; name: string; text: string }[] = [
   { key: 'on-hold', name: 'ON HOLD', text: 'começou, não terminou e quer voltar. Com as opções automáticas acima, o jogo pode entrar e sair sozinho.' },
   { key: 'backlog', name: 'BACKLOG', text: 'quer jogar e ainda não começou.' },
   { key: 'maybe', name: 'MAYBE', text: 'ainda não decidiu se vai jogar.' },
-  { key: 'completed', name: 'COMPLETED', text: 'terminou. Para rejogar depois, use também uma coleção comum.' },
+  { key: 'caught-up', name: 'CAUGHT UP', text: 'jogou tudo o que já saiu e aguarda mais conteúdo: temporada nova, DLC ou atualização.' },
+  { key: 'completed', name: 'COMPLETED', text: 'terminou e não espera mais nada. Para rejogar depois, use também uma coleção comum.' },
   { key: 'dropped', name: 'DROPPED', text: 'jogou e largou. Dá para voltar quando quiser.' },
   { key: 'trash', name: 'TRASH', text: 'não vai jogar.' },
 ];

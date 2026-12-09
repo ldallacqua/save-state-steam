@@ -284,7 +284,7 @@
   window.__ui = ui;
 
   // ---------- utilitários ----------
-  const STATUS_NAMES = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
+  const STATUS_NAMES = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'CAUGHT UP', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
   const byName = (n) => cols.find((c) => c.m_strName === n);
   const statusOf = (id) => cols.filter((c) => c instanceof StaticCollection && STATUS_NAMES.includes(c.m_strName) && c.apps.has(id)).map((c) => c.m_strName);
   const ov = (id) => window.appStore.GetAppOverviewByAppID(id);
@@ -561,7 +561,7 @@
     let menu = document.querySelector('.ss-menu');
     check('menu abre (via portal no body)', !!menu && menu.parentElement === document.body);
     const items = [...document.querySelectorAll('.ss-menu-item')].map((b) => b.querySelector('.ss-menu-label').textContent);
-    check('menu lista os 9 status na ordem + "Sem status"', JSON.stringify(items) === JSON.stringify([...STATUS_NAMES, 'Sem status']), items.join(', '));
+    check('menu lista os 10 status na ordem + "Sem status"', JSON.stringify(items) === JSON.stringify([...STATUS_NAMES, 'Sem status']), items.join(', '));
     check('item atual vem marcado', document.querySelector('.ss-menu-item[aria-checked="true"] .ss-menu-label')?.textContent === 'COMPLETED');
     [...document.querySelectorAll('.ss-menu-item')].find((b) => b.textContent.includes('PLAYING')).click();
     await wait();
@@ -666,6 +666,8 @@
     await wait(1700);
     bb = badgeOf(maybeApp);
     check('voltar o nome volta o visual de MAYBE', bb && bb.status === 'maybe', JSON.stringify(bb));
+    bb = badgeOf(firstOf('CAUGHT UP'));
+    check('CAUGHT UP é reconhecido com visual próprio (CU)', bb && bb.status === 'caught-up' && bb.code === 'CU', JSON.stringify(bb));
 
     // 10) apagar uma coleção de status: some do menu e os jogos ficam sem selo
     const retired = byName('RETIRED');
@@ -772,7 +774,7 @@
     const guide = m.div.querySelector('.ss-guide');
     const guideNames = [...(guide?.querySelectorAll('.ss-guide-row strong') ?? [])].map((s) => s.textContent).join();
     check('sugestão de uso lista os 7 status recomendados com ícone e diz que é só uma sugestão',
-      guideNames === 'PLAYING,ON HOLD,BACKLOG,MAYBE,COMPLETED,DROPPED,TRASH' && [...guide.querySelectorAll('.ss-guide-row')].every((r) => r.querySelector('svg')) &&
+      guideNames === 'PLAYING,ON HOLD,BACKLOG,MAYBE,CAUGHT UP,COMPLETED,DROPPED,TRASH' && [...guide.querySelectorAll('.ss-guide-row')].every((r) => r.querySelector('svg')) &&
       guide.textContent.includes('Uma sugestão para começar') && guideLink()?.textContent === 'Ocultar a sugestão', guideNames);
     guideLink()?.click();
     await wait();
@@ -1022,7 +1024,7 @@
       copied.includes(`Millennium ${ENV.millennium} (API ${ENV.api})`) &&
       copied.includes(`Steam ${ENV.steam} (${ENV.steamDate}) · ${ENV.os}`), JSON.stringify(copied));
     check('relatório lista cada integração com o detalhe técnico',
-      !!copied && copied.includes('Exclusivo ao arrastar: Parcial (1 coleção travada)') && copied.includes('Coleções: Carregadas (9 coleções de status)'), JSON.stringify(copied));
+      !!copied && copied.includes('Exclusivo ao arrastar: Parcial (1 coleção travada)') && copied.includes('Coleções: Carregadas (10 coleções de status)'), JSON.stringify(copied));
     const leaked = [...Object.values(D.apps).map((a) => a.name), ...D.collections.map((c) => c.name), 'nao-deve-aparecer'].filter((n) => copied?.includes(n));
     check('relatório não leva nomes de jogos, de coleções nem do PC', !!copied && leaked.length === 0, leaked.join(', '));
     check('mensagem confirma a cópia', diagMessage(m.div).includes('Copiado.'), diagMessage(m.div));

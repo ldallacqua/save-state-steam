@@ -22,11 +22,11 @@ _Preview generated from the test harness with fictional games._
 | Automatic pause | Optional. A game in `PLAYING` that you have not opened for the chosen number of days (14 to 90) moves to `ON HOLD`. With move to `PLAYING` on launch, it comes back when you open it again. |
 | Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. A **Diagnóstico** section shows which Steam integrations are active in the current session and copies a report for bug reports. |
 
-The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings. The current interface labels are in Portuguese (Brazil).
+The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `CAUGHT UP`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings. The current interface labels are in Portuguese (Brazil).
 
 ### Suggested setup
 
-If you are not sure how to organize your library, start with these seven statuses. They are only a suggestion: use any names and collections that suit you. The same guide is in the extension settings under **Como usar cada status**.
+If you are not sure how to organize your library, start with these eight statuses. They are only a suggestion: use any names and collections that suit you. The same guide is in the extension settings under **Como usar cada status**.
 
 | Status | Use it for |
 | --- | --- |
@@ -34,7 +34,8 @@ If you are not sure how to organize your library, start with these seven statuse
 | `ON HOLD` | Games you started, did not finish, and want to return to. With both automatic options on, games move here and back by themselves. |
 | `BACKLOG` | Games you want to play and have not started. |
 | `MAYBE` | Games you have not decided about. |
-| `COMPLETED` | Games you finished. To replay one later, keep it here and add it to an ordinary collection. |
+| `CAUGHT UP` | Games where you played everything released so far and are waiting for more: a new season, DLC, or an update. When you open one to play the new content, move to `PLAYING` on launch takes it out by itself. |
+| `COMPLETED` | Games you finished, with nothing more expected. To replay one later, keep it here and add it to an ordinary collection. |
 | `DROPPED` | Games you played and stopped. You can return to them at any time. |
 | `TRASH` | Games you will not play. |
 
