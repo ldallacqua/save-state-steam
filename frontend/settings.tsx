@@ -12,7 +12,10 @@ import {
   getAutoHoldDays,
   getAutoHoldState,
   getAutoHoldVersion,
+  getAutoPlay,
+  getAutoPlayState,
   setAutoHoldDays,
+  setAutoPlay,
   subscribeAutoHold,
 } from './auto-hold';
 import {
@@ -59,7 +62,7 @@ const CONFLICTS_SHOWN = 5;
 // =====================================================================
 const GUIDE: { key: string; name: string; text: string }[] = [
   { key: 'playing', name: 'PLAYING', text: 'está jogando agora.' },
-  { key: 'on-hold', name: 'ON HOLD', text: 'começou, não terminou e quer voltar. Com a pausa automática, o jogo entra e sai sozinho.' },
+  { key: 'on-hold', name: 'ON HOLD', text: 'começou, não terminou e quer voltar. Com as opções automáticas acima, o jogo pode entrar e sair sozinho.' },
   { key: 'backlog', name: 'BACKLOG', text: 'quer jogar e ainda não começou.' },
   { key: 'maybe', name: 'MAYBE', text: 'ainda não decidiu se vai jogar.' },
   { key: 'completed', name: 'COMPLETED', text: 'terminou. Para rejogar depois, use também uma coleção comum.' },
@@ -166,13 +169,45 @@ function CollectionsSection() {
 }
 
 // =====================================================================
-// Pausar jogos parados: PLAYING ↔ ON HOLD pela última vez que o jogo foi aberto
+// Mover para PLAYING ao abrir: qualquer status, menos COMPLETED
+// =====================================================================
+function AutoPlaySection() {
+  useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
+  const { playing, completed } = findAutoHoldStatuses();
+  const on = getAutoPlay();
+  const { moved } = getAutoPlayState();
+  const name = playing?.name ?? 'PLAYING';
+
+  const description = !playing ? (
+    'Precisa da coleção PLAYING como status.'
+  ) : (
+    <div>
+      Ao abrir um jogo, ele vai para {playing.name}, mesmo sem status.
+      {completed && <> Só {completed.name} fica como está, para rejogar sem perder a marca.</>}
+      {on && moved > 0 && (
+        <div className="ss-set-moved">
+          Nesta sessão: {plural(moved, 'jogo foi', 'jogos foram')} para {playing.name}.
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <Field label={`Mover para ${name} ao abrir`} description={description}>
+      <Toggle value={on} disabled={!playing && !on} onChange={setAutoPlay} />
+    </Field>
+  );
+}
+
+// =====================================================================
+// Pausar jogos parados: PLAYING → ON HOLD pela última vez que o jogo foi aberto
 // =====================================================================
 function AutoHoldSection() {
   useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
   const { playing, hold } = findAutoHoldStatuses();
   const days = getAutoHoldDays();
   const { moved } = getAutoHoldState();
+  const returns = getAutoPlay();
   const choices: number[] = AUTO_HOLD_DAYS.includes(days as (typeof AUTO_HOLD_DAYS)[number]) || !days ? [...AUTO_HOLD_DAYS] : [...AUTO_HOLD_DAYS, days].sort((a, b) => a - b);
   const options = [{ data: 0, label: 'Desligado' }, ...choices.map((d) => ({ data: d, label: `${d} dias` }))];
 
@@ -181,18 +216,11 @@ function AutoHoldSection() {
       'Precisa das coleções PLAYING e ON HOLD como status.'
     ) : (
       <div>
-        Se um jogo ficar o tempo escolhido sem ser aberto, sai de {playing.name} e vai para {hold.name}. Jogos em{' '}
-        {hold.name} voltam para {playing.name} quando você abre.
-        {days > 0 && moved.toHold + moved.toPlaying > 0 && (
+        Se um jogo ficar o tempo escolhido sem ser aberto, sai de {playing.name} e vai para {hold.name}.{' '}
+        {returns ? `Quando você abre de novo, ele volta para ${playing.name}.` : 'Ligue a opção acima para o jogo voltar sozinho quando você abrir.'}
+        {days > 0 && moved > 0 && (
           <div className="ss-set-moved">
-            Nesta sessão:{' '}
-            {[
-              moved.toHold > 0 && `${plural(moved.toHold, 'jogo foi', 'jogos foram')} para ${hold.name}`,
-              moved.toPlaying > 0 && `${plural(moved.toPlaying, 'jogo voltou', 'jogos voltaram')} para ${playing.name}`,
-            ]
-              .filter(Boolean)
-              .join(', ')}
-            .
+            Nesta sessão: {plural(moved, 'jogo foi', 'jogos foram')} para {hold.name}.
           </div>
         )}
       </div>
@@ -356,6 +384,7 @@ export function SettingsPanel() {
       <Field label="Status exclusivo" description="Ao entrar numa coleção de status, o jogo sai das outras.">
         <Toggle value={isExclusiveEnforced()} onChange={setExclusiveEnforced} />
       </Field>
+      <AutoPlaySection />
       <AutoHoldSection />
       <CollectionsSection />
       <AdultSection />

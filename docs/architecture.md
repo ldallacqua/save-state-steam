@@ -26,9 +26,15 @@ The plugin indexes membership once per collection revision so visible rows can r
 
 When a user chooses a status, the extension adds the game to the chosen collection before removing other status memberships. Ordinary collections remain separate. Steam controls persistence and synchronization.
 
-## Automatic pause
+## Automatic moves
 
-`frontend/auto-hold.ts` is off by default. When the user picks a number of days, it moves a game from the `PLAYING` status to `ON HOLD` after that many days without being opened, and moves it back when Steam's last-played date is newer than the moment it entered `ON HOLD`. The countdown starts at the later of the last-played date and the moment the extension saw the game enter its status, so a game the user just placed in `PLAYING` is not paused because of an old date. Games in more than one status are left for the user. Moves go through the same collection methods as the picker, so Steam still persists and synchronizes them. The module checks on every collection change and once a minute, and it reports its state to the diagnostics.
+`frontend/auto-hold.ts` holds two automations. Both are off by default and both read Steam's last-played date (`rt_last_time_played`).
+
+**Move to PLAYING on launch** keeps a single value: the newest last-played date it has seen, measured on Steam's own clock. Turning it on records that value without moving anything. On each later check, a game with a newer date was opened since the last check, including on another PC while this Steam was closed. Such a game moves to `PLAYING` unless it is in `COMPLETED` or in more than one status. Only apps of the game type move. A non-Steam shortcut moves only when the user has already placed it in a status. Dates more than a day ahead of the local clock are ignored.
+
+**Automatic pause** applies when the user picks a number of days. It moves a game from `PLAYING` to `ON HOLD` after that many days without being opened. The countdown starts at the later of the last-played date and the moment the extension saw the game enter its status, so a game the user just placed in `PLAYING` is not paused because of an old date. Games in more than one status are left for the user.
+
+Moves go through the same collection methods as the picker, so Steam still persists and synchronizes them. The module checks on every collection change and once a minute, handling launches first so that a returning game joins the pause countdown at once. Each automation reports its own state to the diagnostics.
 
 ## Preferences and adult filtering
 

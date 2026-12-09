@@ -802,7 +802,7 @@
       m.div.querySelector('#new-member .ss-badge')?.dataset.status === 'playing');
     m.unmount();
 
-    // 15) pausa automática: PLAYING ↔ ON HOLD pela última vez que o jogo foi aberto (relógio simulado)
+    // 15) pausa automática: PLAYING → ON HOLD pela última vez que o jogo foi aberto (relógio simulado)
     {
       const DAY = 86400000;
       const realNow = Date.now;
@@ -858,7 +858,7 @@
 
       ov(gh).rt_last_time_played = secs(clock);
       await pickDays(60);
-      check('abrir um jogo que está em ON HOLD traz ele de volta para PLAYING', statusOf(gh).join() === 'PLAYING', statusOf(gh).join());
+      check('sem "mover ao abrir", abrir um jogo em ON HOLD não muda o status', statusOf(gh).join() === 'ON HOLD', statusOf(gh).join());
 
       const playingCol = byName('PLAYING');
       ov(gc).rt_last_time_played = secs(clock - 300 * DAY);
@@ -899,6 +899,100 @@
       statusCols.forEach((c) => c.UpdateAllApps());
       await wait(1700);
       check('estado da biblioteca restaurado depois da pausa automática', [...original].every(([id, names]) => statusOf(id).join('+') === names.join('+')));
+    }
+
+    // 16) mover para PLAYING ao abrir: qualquer status menos COMPLETED (relógio simulado)
+    {
+      const DAY = 86400000;
+      const MIN = 60000;
+      const realNow = Date.now;
+      let clock = realNow();
+      Date.now = () => clock;
+      const secs = (ms) => Math.floor(ms / 1000);
+      const statusCols = STATUS_NAMES.map(byName).filter(Boolean);
+      const single = (name) => sortedLibrary().find((id) => statusOf(id).join() === name);
+      const [gn, gs] = sortedLibrary().filter((id) => statusOf(id).length === 0);
+      const gb = single('BACKLOG');
+      const gh = single('ON HOLD');
+      const gt = single('TRASH');
+      const gd = single('COMPLETED');
+      const gp = single('PLAYING');
+      const gk = single('MAYBE');
+      const original = new Map([gb, gh, gt, gd, gp, gn, gs, gk].map((id) => [id, statusOf(id)]));
+      const others = new Map(sortedLibrary().filter((id) => !original.has(id)).map((id) => [id, statusOf(id).join('+')]));
+      const untouched = () => [...others].every(([id, s]) => statusOf(id).join('+') === s);
+      // gk em conflito (MAYBE e BACKLOG, como depois de uma sincronização) e gs é um programa, não um jogo
+      byName('BACKLOG').m_setAddedManually.add(gk);
+      byName('BACKLOG').UpdateAllApps();
+      await wait(1700);
+      ov(gs).app_type = 2;
+      ov(gb).rt_last_time_played = secs(clock - DAY);
+
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const playField = () => fieldOf(m.div, 'Mover para PLAYING ao abrir');
+      const playToggle = () => playField()?.querySelector('[data-toggle]');
+      // Uma checagem na hora, como a de cada minuto: escolher de novo "Desligado" na pausa.
+      const recheck = async () => {
+        const select = fieldOf(m.div, 'Pausar jogos parados')?.querySelector('[data-dropdown]');
+        select.value = '0';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await wait();
+      };
+      const open = (...ids) => {
+        clock += MIN;
+        ids.forEach((id) => (ov(id).rt_last_time_played = secs(clock)));
+      };
+
+      check('"Mover para PLAYING ao abrir" começa desligado', playToggle()?.dataset.toggle === 'false', playField()?.textContent);
+      open(gb);
+      await recheck();
+      check('desligado, abrir um jogo não muda o status', statusOf(gb).join() === 'BACKLOG', statusOf(gb).join());
+
+      playToggle().click();
+      await wait();
+      check('ligar não move o que foi aberto antes', playToggle()?.dataset.toggle === 'true' && statusOf(gb).join() === 'BACKLOG', statusOf(gb).join());
+
+      open(gb, gh, gt, gd, gp, gn, gs, gk);
+      await recheck();
+      check('abrir um jogo de BACKLOG, ON HOLD, TRASH ou sem status leva para PLAYING',
+        [gb, gh, gt, gn].every((id) => statusOf(id).join() === 'PLAYING'), [gb, gh, gt, gn].map((id) => statusOf(id).join('+') || '-').join(' · '));
+      check('COMPLETED fica, programa não ganha status e jogo em conflito não é mexido',
+        statusOf(gd).join() === 'COMPLETED' && statusOf(gs).length === 0 && statusOf(gk).length === 2 && statusOf(gp).join() === 'PLAYING',
+        `${statusOf(gd)} · ${statusOf(gs).join('+') || '-'} · ${statusOf(gk).join('+')}`);
+      check('painel conta o que foi para PLAYING nesta sessão', !!playField()?.textContent.includes('Nesta sessão: 4 jogos foram para PLAYING'), playField()?.textContent);
+      check('"mover ao abrir" não mexe em jogos que não foram abertos', untouched());
+
+      byName('BACKLOG').AddApps([ov(gb)]);
+      await wait();
+      await recheck();
+      check('tirar de PLAYING logo depois de abrir não é desfeito', statusOf(gb).join() === 'BACKLOG', statusOf(gb).join());
+
+      await openDiag(m.div);
+      const playDiag = diagOf(m.div, 'Mover ao abrir');
+      check('diagnóstico mostra "mover ao abrir" ativo', playDiag?.tone === 'ok' && playDiag.value === 'Ativo', JSON.stringify(playDiag));
+
+      playToggle().click();
+      await wait();
+      open(gb);
+      await recheck();
+      check('desligado de novo, nada se move',
+        statusOf(gb).join() === 'BACKLOG' && JSON.parse(localStorage.getItem('save-state-steam:auto-play')).on === false, statusOf(gb).join());
+      m.unmount();
+
+      // Volta tudo como estava (como uma sincronização, sem passar pelos métodos interceptados).
+      Date.now = realNow;
+      ov(gs).app_type = 1;
+      for (const [id, names] of original) {
+        ov(id).rt_last_time_played = 0;
+        for (const c of statusCols) {
+          if (names.includes(c.m_strName)) c.m_setAddedManually.add(id);
+          else c.m_setAddedManually.delete(id);
+        }
+      }
+      statusCols.forEach((c) => c.UpdateAllApps());
+      await wait(1700);
+      check('estado da biblioteca restaurado depois de "mover ao abrir"', [...original].every(([id, names]) => statusOf(id).join('+') === names.join('+')));
     }
 
     // 13) diagnóstico depois de selo, seletor e menu terem aparecido
@@ -1128,7 +1222,8 @@
       await wait(80);
     }
     if (mode === 'settings') {
-      // pausa automática em 30 dias, uma coleção desligada pelo usuário, detalhes e lista de jogos adultos abertos
+      // as duas automações ligadas (pausa em 30 dias), uma coleção desligada pelo usuário, detalhes e lista de jogos adultos abertos
+      fieldOf(document.body, 'Mover para PLAYING ao abrir')?.querySelector('[data-toggle]')?.click();
       const select = document.querySelector('[data-dropdown]');
       if (select) {
         select.value = '30';
