@@ -32,10 +32,10 @@ const surfaces: Record<Surface, SurfaceState> = {
   panicButton: { seen: false, issue: null },
 };
 
-// Banners na lista: três patches precisam funcionar juntos. list = altura das linhas (patch 5),
-// row = a linha pede o banner (patch 1), art = o ícone vira banner (patch 4).
-export type RowArtPart = 'list' | 'row' | 'art';
-const rowArtSeen: Record<RowArtPart, boolean> = { list: false, row: false, art: false };
+// Imagens na lista: quatro patches precisam funcionar juntos. list = altura das linhas (patch 5),
+// rows = aviso de linhas mudadas (patch 8), row = a linha pede a imagem (patch 1), art = o ícone vira imagem (patch 4).
+export type RowArtPart = 'list' | 'rows' | 'row' | 'art';
+const rowArtSeen: Record<RowArtPart, boolean> = { list: false, rows: false, row: false, art: false };
 
 const listeners = new Set<() => void>();
 let version = 0;
@@ -151,10 +151,12 @@ function rowArtCheck(): Check {
   const label = labels.rowArt;
   const mode = readPreference<unknown>('row-art', 'icon');
   if (mode !== 'banner' && mode !== 'cover') return { id, label, tone: 'off', value: common.off };
-  const { list, row, art } = rowArtSeen;
+  const { list, rows, row, art } = rowArtSeen;
   if (!list && !row) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
   // Sem a altura, a linha não pede a imagem: a lista fica como a Steam desenha.
   if (!list) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowHeightUnavailable, note: 'row-height' };
+  // Sem o aviso, as alturas ficariam velhas ao abrir ou fechar uma coleção: a lista fica com os ícones.
+  if (!rows) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowSyncUnavailable, note: 'row-sync' };
   if (!row || !art) return { id, label, tone: 'warn', value: text.partial, hint: text.rowArtPartial, note: row ? 'row-art' : 'row' };
   return { id, label, tone: 'ok', value: text.active, note: mode };
 }

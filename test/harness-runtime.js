@@ -1120,10 +1120,40 @@
       delete window.settingsStore;
     }
 
-    // 16) imagens na lista de jogos: altura das linhas (patch 5), pedido da linha (patch 1), imagem (patch 4)
+    // 16) imagens na lista de jogos: altura das linhas (patch 5), aviso de linhas mudadas (patch 8),
+    //     pedido da linha (patch 1), imagem (patch 4)
     {
       const recomputed = [];
-      const list = { m_listRef: { current: { recomputeRowHeights: (i) => recomputed.push(i) } } };
+      // 'C' = linha de coleção, 'g' = linha de jogo, na ordem da lista
+      const rowsOf = (spec) => [...spec].map((c, i) => ({ bIsCollection: c === 'C', rgStrNames: ['linha ' + i] }));
+      const list = { visibleRows: rowsOf('CggCggg'), m_listRef: { current: null } };
+      // RowHeightMeasure da Steam com o patch 5: coleção 26px, jogo pergunta à extensão
+      const steamRowHeight = ({ index }) => (list.visibleRows[index].bIsCollection ? 26 : H.gameRowHeight(list, 26) ?? 26);
+      // Como o List do react-virtualized: mede cada posição uma vez e guarda até alguém refazer
+      const sizes = [];
+      list.m_listRef.current = {
+        recomputeRowHeights: (i = 0) => {
+          recomputed.push(i);
+          sizes.length = Math.min(sizes.length, i);
+        },
+      };
+      const tops = () => {
+        let y = 0;
+        return list.visibleRows.map((_, i) => {
+          if (sizes[i] === undefined) sizes[i] = steamRowHeight({ index: i });
+          const top = y;
+          y += sizes[i];
+          return top;
+        });
+      };
+      const expectedTops = (game) => {
+        let y = 0;
+        return list.visibleRows.map((row) => {
+          const top = y;
+          y += row.bIsCollection ? 26 : game;
+          return top;
+        });
+      };
       check('ícones (padrão): linha de jogo com a altura da Steam e sem imagem',
         H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && localStorage.getItem('save-state-steam:row-art') === null);
       m = mount(settingsPanel().content);
@@ -1138,19 +1168,50 @@
       };
       check('painel tem a escolha Ícones, Banners e Capas, em Ícones', labels() === 'Ícones,Banners,Capas' && select()?.value === 'icon', labels());
       await choose('banner');
-      check('banners: linhas de 40px, a lista aberta refaz as alturas e a escolha fica guardada',
-        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 40 && H.rowArt() === 'banner' &&
-        localStorage.getItem('save-state-steam:row-art') === '"banner"' && select()?.value === 'banner',
-        `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
-      check('a imagem do banner ganha a classe do plugin', H.rowArtClass('GameIcon', 'banner') === 'GameIcon ss-row-art');
+      check('sem o aviso de linhas mudadas (patch 8), a lista fica com a altura e os ícones da Steam',
+        H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && localStorage.getItem('save-state-steam:row-art') === '"banner"',
+        `h=${H.gameRowHeight(list, 26)} art=${H.rowArt()}`);
       await wait(); // o diagnóstico redesenha num lote, depois das marcações
       await openDiag(m.div);
-      const artDiag = diagOf(m.div, 'Imagens na lista');
-      check('diagnóstico: imagens Ativas quando altura, linha e imagem funcionaram', artDiag?.tone === 'ok', JSON.stringify(artDiag));
+      const noSyncDiag = diagOf(m.div, 'Imagens na lista');
+      check('diagnóstico: sem o aviso de linhas mudadas, imagens Indisponíveis com o motivo',
+        noSyncDiag?.tone === 'error' && noSyncDiag.hint.includes('linhas da lista mudam'), JSON.stringify(noSyncDiag));
 
+      recomputed.length = 0;
+      H.gameRowsChanged(list); // a Steam monta a lista e avisa
+      check('banners: linhas de 40px, a lista refaz as alturas desde o começo e a escolha fica guardada',
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 40 && H.rowArt() === 'banner' && select()?.value === 'banner',
+        `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
+      check('a imagem do banner ganha a classe do plugin', H.rowArtClass('GameIcon', 'banner') === 'GameIcon ss-row-art');
+      await wait();
+      const artDiag = diagOf(m.div, 'Imagens na lista');
+      check('diagnóstico: imagens Ativas quando altura, aviso, linha e imagem funcionaram', artDiag?.tone === 'ok', JSON.stringify(artDiag));
+
+      // Regressão: a mesma quantidade de linhas em outra ordem (ON HOLD aberta, Warframe e Tempest Rising)
+      const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+      check('banners: cada linha começa onde a de cima termina', same(tops(), expectedTops(40)), tops().join());
+      list.visibleRows = rowsOf('CgggCgg');
+      const stale = tops();
+      check('a lista falsa repete o bug: sem refazer, as alturas velhas põem uma linha por cima da outra',
+        !same(stale, expectedTops(40)), stale.join());
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('linhas em outra ordem: refaz as alturas a partir da primeira que mudou de tipo, sem sobreposição',
+        recomputed.join() === '3' && same(tops(), expectedTops(40)), `recompute=${recomputed} tops=${tops()}`);
+      list.visibleRows = rowsOf('CgggCC'); // fecha a segunda coleção, aparece a terceira
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('coleção fechada: refaz a partir da linha que mudou, sem sobreposição',
+        recomputed.join() === '5' && same(tops(), expectedTops(40)), `recompute=${recomputed} tops=${tops()}`);
+      list.visibleRows = rowsOf('CgggCC');
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('mesmos tipos de linha (só nomes ou jogos trocados): nada a refazer', recomputed.length === 0, String(recomputed));
+
+      recomputed.length = 0;
       await choose('cover');
       check('capas: linhas de 46px, a linha pede a capa em pé e a lista refaz as alturas',
-        recomputed.join() === '0,0' && H.gameRowHeight(list, 26) === 46 && H.rowArt() === 'cover' &&
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 46 && H.rowArt() === 'cover' && same(tops(), expectedTops(46)) &&
         localStorage.getItem('save-state-steam:row-art') === '"cover"' && select()?.value === 'cover' &&
         H.rowArtClass('GameIcon', 'cover') === 'GameIcon ss-row-art ss-row-art-cover',
         `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
@@ -1186,14 +1247,21 @@
       check('capa ganha da regra 20×20 e da proporção da Steam: 28×42, numa linha de 46px', cover.w === 28 && cover.h === 42 && cover.line === 46,
         `${cover.w}×${cover.h} linha ${cover.line}`);
 
+      recomputed.length = 0;
       await choose('icon');
       check('voltar para Ícones devolve a altura da Steam e refaz as alturas',
-        recomputed.join() === '0,0,0' && H.gameRowHeight(list, 26) === 26 && H.rowArt() === false &&
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && same(tops(), expectedTops(26)) &&
         diagOf(m.div, 'Imagens na lista')?.tone === 'off', String(recomputed));
+      list.visibleRows = rowsOf('CgCggg');
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('em Ícones todas as linhas têm 26px, como na Steam: nada a refazer', recomputed.length === 0, String(recomputed));
       list.m_listRef.current = null; // biblioteca fechada
       await choose('cover');
+      list.visibleRows = rowsOf('Cg');
+      H.gameRowsChanged(list);
       await choose('icon');
-      check('lista fechada não quebra a troca e não é refeita', recomputed.join() === '0,0,0', String(recomputed));
+      check('lista fechada não quebra a troca nem o aviso e não é refeita', recomputed.length === 0, String(recomputed));
       m.unmount();
     }
 
@@ -1230,8 +1298,9 @@
       check('pânico: nas configurações, "Esconder jogos adultos" aparece ligado', adultToggle()?.dataset.toggle === 'true');
       adultToggle().click();
       await wait();
-      check('pânico: desligar nas configurações mostra os jogos e traz o botão de volta',
-        !ov(adultApp.appid).BIsAppBlocked() && !!button(), panic.div.innerHTML.slice(0, 80));
+      check('pânico: desligar nas configurações mostra os jogos, grava a escolha e traz o botão de volta',
+        !ov(adultApp.appid).BIsAppBlocked() && !!button() && localStorage.getItem('save-state-steam:hide-adult') === 'false',
+        panic.div.innerHTML.slice(0, 80));
 
       window.MainWindowBrowserManager.m_lastLocation.pathname = '/library/app/' + adultApp.appid;
       button().click();

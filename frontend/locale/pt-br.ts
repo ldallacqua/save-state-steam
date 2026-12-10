@@ -132,6 +132,7 @@ export const portuguese = {
     keyboardPartial: "A Steam também reage às setas e ao Enter enquanto o seletor está aberto.",
     coverSizeUnavailable: "Esta versão da Steam não tem o tamanho das capas. O seletor fica escondido.",
     rowHeightUnavailable: "A Steam não deixou aumentar as linhas. A lista continua com ícones.",
+    rowSyncUnavailable: "A Steam não avisa quando as linhas da lista mudam. A lista continua com ícones para nenhuma linha ficar por cima de outra.",
     rowArtPartial: "As linhas ficaram mais altas, mas a Steam manteve os ícones. Reinicie a Steam para tentar de novo.",
     cannotCheck: "Não deu para checar.",
     problems: (n: number): string => n === 1 ? '1 item precisa de atenção' : `${n} itens precisam de atenção`,

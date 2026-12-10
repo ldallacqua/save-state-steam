@@ -5,7 +5,7 @@ import { startAutoHold } from './auto-hold';
 import { readUserCollections, start } from './collections';
 import { ContextMenuItems } from './context-menu';
 import { RowBadge, StatusPicker } from './components';
-import { CoverSizePicker, gameRowHeight, rowArt, rowArtClass } from './library-view';
+import { CoverSizePicker, gameRowHeight, gameRowsChanged, rowArt, rowArtClass } from './library-view';
 import { PanicButton } from './panic-button';
 import { SettingsPanel } from './settings';
 
@@ -15,11 +15,11 @@ import { SettingsPanel } from './settings';
  *   StatusPicker → barra do botão Jogar, na página do jogo
  *   ContextMenuItems → submenu "Status ▸" no menu do botão direito (troca Adicionar a / Remover de)
  *   CoverSizePicker  → P/M/G no cabeçalho das coleções, ao lado de "Ordenar por"
- *   rowArt, rowArtClass, gameRowHeight → banners ou capas no lugar dos ícones da lista de jogos
+ *   rowArt, rowArtClass, gameRowHeight, gameRowsChanged → banners ou capas no lugar dos ícones da lista de jogos
  *   PanicButton → olho riscado no topo da lista de jogos: esconde os jogos adultos na hora
  */
 /** @ffi */
-export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems, CoverSizePicker, rowArt, rowArtClass, gameRowHeight, PanicButton };
+export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems, CoverSizePicker, rowArt, rowArtClass, gameRowHeight, gameRowsChanged, PanicButton };
 
 const Icon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" style={{ marginRight: 5 }} aria-hidden="true">

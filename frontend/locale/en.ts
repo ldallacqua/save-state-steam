@@ -134,6 +134,7 @@ export const english: typeof portuguese = {
     keyboardPartial: "Steam also reacts to the arrow keys and Enter while the picker is open.",
     coverSizeUnavailable: "This Steam version has no cover size setting, so the picker stays hidden.",
     rowHeightUnavailable: "Steam didn’t allow taller rows, so the list keeps its icons.",
+    rowSyncUnavailable: "Steam doesn’t report when the list rows change, so the list keeps its icons to stop rows from overlapping.",
     rowArtPartial: "Rows got taller, but Steam kept the icons. Restart Steam to try again.",
     cannotCheck: "Could not check.",
     problems: (n: number): string => n === 1 ? '1 item needs attention' : `${n} items need attention`,

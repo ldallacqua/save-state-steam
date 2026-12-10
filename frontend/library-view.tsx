@@ -144,8 +144,9 @@ export const ROW_ART_HEIGHTS: Record<Exclude<RowArtMode, 'icon'>, number> = { ba
 
 const isRowArtMode = (value: unknown): value is RowArtMode => ROW_ART_MODES.includes(value as RowArtMode);
 
-/** A lista de jogos da Steam (componente de classe). Só o List do react-virtualized interessa. */
+/** A lista de jogos da Steam (componente de classe): as linhas visíveis e o List do react-virtualized. */
 interface GameList {
+  visibleRows?: ArrayLike<{ bIsCollection?: boolean } | null | undefined>;
   m_listRef?: { current?: { recomputeRowHeights?: (index?: number) => void } | null };
 }
 
@@ -154,6 +155,13 @@ let mode: RowArtMode = isRowArtMode(stored) ? stored : 'icon';
 /** Listas que já perguntaram a altura. Uma lista fechada (sem List montado) sai no próximo refresh. */
 const lists = new Set<GameList>();
 let listSeen = false;
+/**
+ * Se a Steam avisa quando as linhas mudam (patch 8). Sem o aviso, as alturas guardadas ficariam velhas
+ * ao abrir ou fechar uma coleção, e as linhas se sobreporiam: a lista fica com a altura e os ícones da Steam.
+ */
+let rowsSeen = false;
+/** Tipo de cada linha (coleção ou jogo) da última vez que a lista avisou, para achar a primeira que mudou. */
+const layouts = new WeakMap<GameList, boolean[]>();
 
 const listeners = new Set<() => void>();
 let version = 0;
@@ -192,17 +200,46 @@ export function gameRowHeight(list: GameList, base: number): number {
   if (list && typeof list === 'object') lists.add(list);
   listSeen = true;
   markRowArt('list');
-  return mode === 'icon' ? base : ROW_ART_HEIGHTS[mode];
+  return mode !== 'icon' && rowsSeen ? ROW_ART_HEIGHTS[mode] : base;
+}
+
+/**
+ * Patch 8: a Steam avisa que as linhas visíveis mudaram (coleção aberta ou fechada, filtro, ordem, jogo
+ * mudando de coleção). A Steam usa 26px em toda linha e nunca refaz as alturas que o List guardou por
+ * posição. Com banners ou capas, as linhas de jogo são mais altas que as de coleção, então as alturas
+ * guardadas a partir da primeira linha que mudou de tipo são refeitas.
+ */
+export function gameRowsChanged(list: GameList) {
+  if (!list || typeof list !== 'object') return;
+  rowsSeen = true;
+  markRowArt('rows');
+  try {
+    const kinds = Array.from(list.visibleRows ?? [], (row) => !!row?.bIsCollection);
+    const before = layouts.get(list);
+    layouts.set(list, kinds);
+    lists.add(list);
+    const view = list.m_listRef?.current;
+    if (mode === 'icon' || !view) return;
+    let from = 0;
+    if (before) {
+      while (from < kinds.length && from < before.length && kinds[from] === before[from]) from++;
+      if (from === kinds.length && from === before.length) return; // mesmos tipos, só nomes ou jogos trocados
+    }
+    view.recomputeRowHeights?.(from);
+  } catch (e) {
+    console.error('[save-state-steam] linhas da lista', e);
+  }
 }
 
 /**
  * Patch 1: qual imagem a linha pede no lugar do ícone ('banner' ou 'cover'), ou false para o ícone.
- * Só depois que a altura das linhas também está com a gente: uma capa numa linha de 26px não cabe.
+ * Só depois que a altura das linhas e o aviso de linhas mudadas também estão com a gente: uma capa numa
+ * linha de 26px não cabe.
  */
 export function rowArt(): Exclude<RowArtMode, 'icon'> | false {
   if (mode === 'icon') return false;
   markRowArt('row');
-  return listSeen ? mode : false;
+  return listSeen && rowsSeen ? mode : false;
 }
 
 /** Patch 4: classe da imagem quando ela vira banner ou capa. `kind` é o que a linha recebeu do patch 1. */

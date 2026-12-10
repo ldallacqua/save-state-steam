@@ -122,6 +122,23 @@ local function get_patches()
                 },
             },
         },
+        -- 8) Aviso de linhas mudadas na lista de jogos. A Steam refaz a lista sempre que as linhas visíveis
+        --    mudam, mas só redesenha: as alturas guardadas por posição ficam. Com o patch 5 as linhas de jogo
+        --    e de coleção têm alturas diferentes, então a extensão refaz as alturas a partir da que mudou.
+        --    Original: autorun(()=>{this.GetRowCount(),this.m_listRef.current&&...forceUpdateGrid()})
+        --    Depois:   autorun(()=>{this.GetRowCount(),gameRowsChanged(this),this.m_listRef.current&&...})
+        --    A Steam ainda traz uma cópia antiga desta lista num chunk, escrita como autorun((()=>{...})).
+        --    O find pede o formato do sp.js, o mesmo arquivo onde o patch 5 encaixa.
+        {
+            find = [=[[\w$]+\)\(\(\)=>\{this\.GetRowCount\(\),this\.m_listRef\.current&&this\.m_listRef\.current\.forceUpdateGrid\(\)\}\)\)\}componentWillUnmount\(\)]=],
+            file = STEAM_UI_FILES,
+            transforms = {
+                {
+                    match   = [=[this\.GetRowCount\(\),this\.m_listRef\.current&&]=],
+                    replace = [=[this.GetRowCount(),(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.gameRowsChanged?.(this),this.m_listRef.current&&]=],
+                },
+            },
+        },
     }
 end
 
