@@ -2,7 +2,7 @@ const PREFIX = 'save-state-steam:';
 const LEGACY_PREFIX = 'shelf-status:';
 const NAMES = ['collection-overrides', 'enforce-exclusive', 'remembered-status-ids', 'hide-adult'] as const;
 // Preferências criadas depois do Shelf Status não têm valor antigo para migrar.
-type Preference = (typeof NAMES)[number] | 'auto-hold' | 'auto-play' | 'row-banners';
+type Preference = (typeof NAMES)[number] | 'auto-hold' | 'auto-play' | 'row-art';
 
 // Copy only missing keys so the previous version stays usable during rollback.
 for (const name of NAMES) {

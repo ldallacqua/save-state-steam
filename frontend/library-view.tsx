@@ -1,14 +1,15 @@
-// Save State for Steam — tamanho das capas nas coleções e banners na lista de jogos.
+// Save State for Steam — tamanho das capas nas coleções e imagens (banners ou capas) na lista de jogos.
 //
 // Capas: a Steam já tem o "Tamanho de exibição" da Biblioteca (library_display_size: 0 automático,
 // 1 pequeno, 2 médio, 3 grande), que a grade das coleções lê para medir cada capa. O seletor só
 // grava esse valor pelo settingsStore da Steam: a grade se refaz sozinha e a escolha aparece
 // também em Configurações → Biblioteca.
 //
-// Banners: a lista da esquerda é virtualizada, com altura fixa por linha. O patch 5 pergunta aqui
-// a altura das linhas de jogo, o patch 1 diz a cada linha se ela deve pedir o banner, e o patch 4
-// troca o tipo de imagem do ícone (4) pelo do cabeçalho da loja (3). É o mesmo componente de
-// imagem da Steam, então artes personalizadas (SteamGridDB, por exemplo) também aparecem.
+// Imagens na lista: a lista da esquerda é virtualizada, com altura fixa por linha. O patch 5
+// pergunta aqui a altura das linhas de jogo, o patch 1 diz a cada linha qual imagem pedir
+// ('banner' ou 'cover'), e o patch 4 troca o tipo de imagem do ícone (4) pelo do cabeçalho da loja
+// (3, banner) ou pelo da capa em pé da Biblioteca (0, capa). É o mesmo componente de imagem da
+// Steam, então artes personalizadas (SteamGridDB, por exemplo) também aparecem.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Boundary, ensureStyles } from './components';
 import { markRowArt, markSeen } from './diagnostics';
@@ -130,17 +131,26 @@ export function CoverSizePicker() {
 }
 
 // =====================================================================
-// Banners na lista de jogos
+// Imagens na lista de jogos: ícones da Steam, banners ou capas
 // =====================================================================
-/** 36px de banner (≈77px de largura, a proporção 460×215 da loja) + 2px de folga em cima e embaixo, como o ícone. */
-export const BANNER_ROW_HEIGHT = 40;
+export type RowArtMode = 'icon' | 'banner' | 'cover';
+export const ROW_ART_MODES: readonly RowArtMode[] = ['icon', 'banner', 'cover'];
+
+/**
+ * Altura das linhas de jogo em cada modo, com 2px de folga em cima e embaixo, como o ícone.
+ * Banner: 77×36, a proporção 460×215 da loja. Capa: 28×42, a proporção 600×900 da Biblioteca.
+ */
+export const ROW_ART_HEIGHTS: Record<Exclude<RowArtMode, 'icon'>, number> = { banner: 40, cover: 46 };
+
+const isRowArtMode = (value: unknown): value is RowArtMode => ROW_ART_MODES.includes(value as RowArtMode);
 
 /** A lista de jogos da Steam (componente de classe). Só o List do react-virtualized interessa. */
 interface GameList {
   m_listRef?: { current?: { recomputeRowHeights?: (index?: number) => void } | null };
 }
 
-let banners = readPreference<boolean>('row-banners', false) === true;
+const stored = readPreference<unknown>('row-art', 'icon');
+let mode: RowArtMode = isRowArtMode(stored) ? stored : 'icon';
 /** Listas que já perguntaram a altura. Uma lista fechada (sem List montado) sai no próximo refresh. */
 const lists = new Set<GameList>();
 let listSeen = false;
@@ -156,13 +166,13 @@ export function subscribeLibraryView(l: () => void): () => void {
 }
 export const getLibraryViewVersion = () => version;
 
-export const getRowBanners = () => banners;
+export const getRowArt = () => mode;
 
-export function setRowBanners(on: boolean) {
-  if (on === banners) return;
-  banners = on;
+export function setRowArt(next: RowArtMode) {
+  if (!isRowArtMode(next) || next === mode) return;
+  mode = next;
   try {
-    writePreference('row-banners', on);
+    writePreference('row-art', next);
   } catch {
     // Sem armazenamento: a escolha vale até reiniciar a Steam.
   }
@@ -182,20 +192,23 @@ export function gameRowHeight(list: GameList, base: number): number {
   if (list && typeof list === 'object') lists.add(list);
   listSeen = true;
   markRowArt('list');
-  return banners ? BANNER_ROW_HEIGHT : base;
+  return mode === 'icon' ? base : ROW_ART_HEIGHTS[mode];
 }
 
-/** Patch 1: a linha pede o banner? Só quando a altura das linhas também está com a gente. */
-export function rowArt(): boolean {
-  if (!banners) return false;
+/**
+ * Patch 1: qual imagem a linha pede no lugar do ícone ('banner' ou 'cover'), ou false para o ícone.
+ * Só depois que a altura das linhas também está com a gente: uma capa numa linha de 26px não cabe.
+ */
+export function rowArt(): Exclude<RowArtMode, 'icon'> | false {
+  if (mode === 'icon') return false;
   markRowArt('row');
-  return listSeen;
+  return listSeen ? mode : false;
 }
 
-/** Patch 4: classe da imagem quando ela vira banner. */
-export function rowArtClass(base: string): string {
+/** Patch 4: classe da imagem quando ela vira banner ou capa. `kind` é o que a linha recebeu do patch 1. */
+export function rowArtClass(base: string, kind?: unknown): string {
   markRowArt('art');
-  return `${base} ss-row-art`;
+  return kind === 'cover' ? `${base} ss-row-art ss-row-art-cover` : `${base} ss-row-art`;
 }
 
 /** O List guarda as alturas medidas: avisa que mudaram e redesenha as linhas visíveis. */

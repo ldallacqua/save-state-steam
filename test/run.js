@@ -31,7 +31,7 @@ async function verifyEnglish(browser) {
     await page.locator(settingsReady).waitFor();
     assert.deepEqual(await page.locator('[data-field-label]').allTextContents(), [
       'Exclusive status', 'Move to PLAYING on launch', 'Pause idle games',
-      'Status collections', 'Banners in the game list', 'Hide adult games', 'Diagnostics',
+      'Status collections', 'Game list images', 'Hide adult games', 'Diagnostics',
     ]);
     const played = page.locator('.ss-guide-row[data-status="played"]');
     assert.match(await played.textContent(), /^PLAYED: you played it and have no pending goal/);

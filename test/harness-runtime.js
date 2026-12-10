@@ -1120,63 +1120,80 @@
       delete window.settingsStore;
     }
 
-    // 16) banners na lista de jogos: altura das linhas (patch 5), pedido da linha (patch 1), imagem (patch 4)
+    // 16) imagens na lista de jogos: altura das linhas (patch 5), pedido da linha (patch 1), imagem (patch 4)
     {
       const recomputed = [];
       const list = { m_listRef: { current: { recomputeRowHeights: (i) => recomputed.push(i) } } };
-      check('banners desligados: linha de jogo com a altura da Steam e sem banner',
-        H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && localStorage.getItem('save-state-steam:row-banners') === null);
+      check('ícones (padrão): linha de jogo com a altura da Steam e sem imagem',
+        H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && localStorage.getItem('save-state-steam:row-art') === null);
       m = mount(settingsPanel().content);
       await wait(80);
-      const toggle = () => fieldOf(m.div, 'Banners na lista de jogos')?.querySelector('[data-toggle]');
-      check('painel tem a opção de banners, desligada', toggle()?.getAttribute('aria-checked') === 'false');
-      toggle()?.click();
-      await wait();
-      check('ligar os banners: linhas de 40px, a lista aberta refaz as alturas e a escolha fica guardada',
-        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 40 && H.rowArt() === true &&
-        localStorage.getItem('save-state-steam:row-banners') === 'true' && toggle()?.getAttribute('aria-checked') === 'true',
+      const select = () => fieldOf(m.div, 'Imagens na lista de jogos')?.querySelector('select');
+      const labels = () => [...(select()?.options ?? [])].map((o) => o.textContent).join();
+      const choose = async (value) => {
+        const el = select();
+        el.value = value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        await wait();
+      };
+      check('painel tem a escolha Ícones, Banners e Capas, em Ícones', labels() === 'Ícones,Banners,Capas' && select()?.value === 'icon', labels());
+      await choose('banner');
+      check('banners: linhas de 40px, a lista aberta refaz as alturas e a escolha fica guardada',
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 40 && H.rowArt() === 'banner' &&
+        localStorage.getItem('save-state-steam:row-art') === '"banner"' && select()?.value === 'banner',
         `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
-      check('a imagem do banner ganha a classe do plugin',
-        H.rowArtClass('GameIcon') === 'GameIcon ss-row-art');
+      check('a imagem do banner ganha a classe do plugin', H.rowArtClass('GameIcon', 'banner') === 'GameIcon ss-row-art');
       await wait(); // o diagnóstico redesenha num lote, depois das marcações
       await openDiag(m.div);
-      const bannerDiag = diagOf(m.div, 'Banners na lista');
-      check('diagnóstico: banners Ativos quando altura, linha e imagem funcionaram', bannerDiag?.tone === 'ok', JSON.stringify(bannerDiag));
+      const artDiag = diagOf(m.div, 'Imagens na lista');
+      check('diagnóstico: imagens Ativas quando altura, linha e imagem funcionaram', artDiag?.tone === 'ok', JSON.stringify(artDiag));
 
-      // A regra da Steam fixa o ícone em 20×20 (2 classes) e o cabeçalho usa proporção por padding-top.
+      await choose('cover');
+      check('capas: linhas de 46px, a linha pede a capa em pé e a lista refaz as alturas',
+        recomputed.join() === '0,0' && H.gameRowHeight(list, 26) === 46 && H.rowArt() === 'cover' &&
+        localStorage.getItem('save-state-steam:row-art') === '"cover"' && select()?.value === 'cover' &&
+        H.rowArtClass('GameIcon', 'cover') === 'GameIcon ss-row-art ss-row-art-cover',
+        `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
+
+      // A regra da Steam fixa o ícone em 20×20 (2 classes); banner e capa usam proporção por padding-top.
       const steamCss = document.createElement('style');
       steamCss.textContent = '.x-row .x-icon{height:20px;width:20px;margin-inline-end:5px;border-radius:2px}' +
         '.x-asset{display:inline-block;position:relative}.x-asset.x-landscape{padding-top:46.7391304348%}' +
-        '.x-landscape .x-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}';
+        '.x-asset.x-portrait{padding-top:150%}' +
+        '.x-landscape .x-img,.x-portrait .x-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}';
       document.head.appendChild(steamCss);
-      const row = mount(h('div', {
-        className: 'x-row',
-        children: h('div', {
-          style: { display: 'flex', alignItems: 'center', padding: '2px 4px' },
-          children: [
-            h('div', { key: 'a', className: 'x-asset x-landscape ' + H.rowArtClass('x-icon'), children: h('img', { className: 'x-img', alt: '' }) }),
-            h('span', { key: 'n', children: 'Nome do jogo' }),
-          ],
-        }),
-      }));
-      const art = row.div.querySelector('.ss-row-art').getBoundingClientRect();
-      const line = row.div.firstChild.getBoundingClientRect();
-      check('banner ganha da regra 20×20 da Steam: 77×36, numa linha de 40px', art.width === 77 && art.height === 36 && line.height === 40,
-        `${art.width}×${art.height} linha ${line.height}`);
-      row.unmount();
+      const measure = (kind, shape) => {
+        const row = mount(h('div', {
+          className: 'x-row',
+          children: h('div', {
+            style: { display: 'flex', alignItems: 'center', padding: '2px 4px' },
+            children: [
+              h('div', { key: 'a', className: 'x-asset ' + shape + ' ' + H.rowArtClass('x-icon', kind), children: h('img', { className: 'x-img', alt: '' }) }),
+              h('span', { key: 'n', children: 'Nome do jogo' }),
+            ],
+          }),
+        }));
+        const art = row.div.querySelector('.ss-row-art').getBoundingClientRect();
+        const line = row.div.firstChild.getBoundingClientRect();
+        row.unmount();
+        return { w: art.width, h: art.height, line: line.height };
+      };
+      const banner = measure('banner', 'x-landscape');
+      const cover = measure('cover', 'x-portrait');
       steamCss.remove();
+      check('banner ganha da regra 20×20 da Steam: 77×36, numa linha de 40px', banner.w === 77 && banner.h === 36 && banner.line === 40,
+        `${banner.w}×${banner.h} linha ${banner.line}`);
+      check('capa ganha da regra 20×20 e da proporção da Steam: 28×42, numa linha de 46px', cover.w === 28 && cover.h === 42 && cover.line === 46,
+        `${cover.w}×${cover.h} linha ${cover.line}`);
 
-      toggle()?.click();
-      await wait();
-      check('desligar os banners volta a altura da Steam e refaz as alturas',
-        recomputed.join() === '0,0' && H.gameRowHeight(list, 26) === 26 && H.rowArt() === false &&
-        diagOf(m.div, 'Banners na lista')?.tone === 'off', String(recomputed));
+      await choose('icon');
+      check('voltar para Ícones devolve a altura da Steam e refaz as alturas',
+        recomputed.join() === '0,0,0' && H.gameRowHeight(list, 26) === 26 && H.rowArt() === false &&
+        diagOf(m.div, 'Imagens na lista')?.tone === 'off', String(recomputed));
       list.m_listRef.current = null; // biblioteca fechada
-      toggle()?.click();
-      await wait();
-      toggle()?.click();
-      await wait();
-      check('lista fechada não quebra a troca e não é refeita', recomputed.join() === '0,0', String(recomputed));
+      await choose('cover');
+      await choose('icon');
+      check('lista fechada não quebra a troca e não é refeita', recomputed.join() === '0,0,0', String(recomputed));
       m.unmount();
     }
 

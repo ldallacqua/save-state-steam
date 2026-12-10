@@ -43,7 +43,7 @@ import {
   summarize,
   type Tone,
 } from './diagnostics';
-import { getLibraryViewVersion, getRowBanners, setRowBanners, subscribeLibraryView } from './library-view';
+import { getLibraryViewVersion, getRowArt, ROW_ART_MODES, RowArtMode, setRowArt, subscribeLibraryView } from './library-view';
 import { strings } from './localization';
 
 const { common, guide: guideText, settings: text } = strings;
@@ -229,13 +229,14 @@ function AutoHoldSection() {
 }
 
 // =====================================================================
-// Banners na lista de jogos: troca o ícone pelo banner, em linhas mais altas
+// Imagens na lista de jogos: ícones da Steam, banners ou capas, em linhas mais altas
 // =====================================================================
-function RowBannersSection() {
+function RowArtSection() {
   useSyncExternalStore(subscribeLibraryView, getLibraryViewVersion);
+  const options = ROW_ART_MODES.map((m) => ({ data: m, label: text.rowArtModes[m] }));
   return (
-    <Field label={text.rowBanners} description={text.rowBannersDescription}>
-      <Toggle value={getRowBanners()} onChange={setRowBanners} />
+    <Field label={text.rowArt} childrenLayout="below" description={text.rowArtDescription}>
+      <Dropdown rgOptions={options} selectedOption={getRowArt()} onChange={(o) => setRowArt(o.data as RowArtMode)} />
     </Field>
   );
 }
@@ -390,7 +391,7 @@ export function SettingsPanel() {
       <AutoPlaySection />
       <AutoHoldSection />
       <CollectionsSection />
-      <RowBannersSection />
+      <RowArtSection />
       <AdultSection />
       <DiagnosticsSection />
     </>

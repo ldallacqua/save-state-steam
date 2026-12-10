@@ -15,7 +15,7 @@ local function get_patches()
         -- 1) Selo de status no fim de cada linha da lista de jogos (sidebar).
         --    Original: children:[ (0,e.jsx)(StatusIcon,{item:Q}), (0,e.jsx)(GameIcon,{item:Q}), (0,e.jsx)(Labels,{item:Q}) ]
         --    Depois:   ... , (0,e.jsx)(RowBadge,{item:Q}) ]
-        --    E o ícone recebe ssArt: true quando a linha deve mostrar o banner (o patch 4 usa).
+        --    E o ícone recebe ssArt: "banner" ou "cover" quando a linha deve mostrar essa imagem (o patch 4 usa).
         {
             find = [=[children:\[\(0,\w+\.jsx\)\(\w+,\{item:\w+\}\),\(0,\w+\.jsx\)\(\w+,\{item:\w+\}\),\(0,\w+\.jsx\)\(\w+,\{item:\w+\}\)\]]=],
             file = STEAM_UI_FILES,
@@ -57,10 +57,11 @@ local function get_patches()
                 },
             },
         },
-        -- 4) Ícone da linha da lista de jogos: com ssArt (patch 1), pede o banner da loja no lugar
-        --    do ícone. Tipo 3 = cabeçalho (460×215), 4 = ícone; o componente de imagem da Steam
-        --    resolve artes personalizadas e cache. Mostra mesmo com "ícones na lista" desligado
-        --    e sem o anel de download (o andamento continua no texto da linha).
+        -- 4) Ícone da linha da lista de jogos: com ssArt (patch 1), pede o banner da loja ou a capa
+        --    em pé no lugar do ícone. Tipo 3 = cabeçalho (460×215), 0 = capa (600×900), 4 = ícone;
+        --    o componente de imagem da Steam resolve artes personalizadas e cache. Mostra mesmo
+        --    com "ícones na lista" desligado e sem o anel de download (o andamento continua no
+        --    texto da linha).
         --    Original: if(!Show)return null;let el=jsx(AssetImage,{app,eAssetType:Icon,className:GameIcon});return Busy(s)?jsx(Ring,...):el
         {
             find = [=["library_display_icon_in_game_list"\);if\(![\w$]+\)return null;let [\w$]+=\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{app:[\w$]+,eAssetType:[\w$]+\.[\w$]+,className:[\w$]+\(\)\.GameIcon\}\);return [\w$]+\([\w$]+\)\?]=],
@@ -72,7 +73,7 @@ local function get_patches()
                 },
                 {
                     match   = [=[eAssetType:([\w$]+\.[\w$]+),className:([\w$]+\(\)\.GameIcon)\}\)]=],
-                    replace = [=[eAssetType:arguments[0].ssArt?3:\1,className:(arguments[0].ssArt&&(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.rowArtClass?.(\2))||\2,neverShowTitle:!!arguments[0].ssArt})]=],
+                    replace = [=[eAssetType:arguments[0].ssArt?(arguments[0].ssArt==="cover"?0:3):\1,className:(arguments[0].ssArt&&(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.rowArtClass?.(\2,arguments[0].ssArt))||\2,neverShowTitle:!!arguments[0].ssArt})]=],
                 },
                 {
                     match   = [=[return ([\w$]+)\(([\w$]+)\)\?]=],
@@ -80,7 +81,7 @@ local function get_patches()
                 },
             },
         },
-        -- 5) Altura das linhas da lista de jogos (react-virtualized, fixa em 26px). Com banners,
+        -- 5) Altura das linhas da lista de jogos (react-virtualized, fixa em 26px). Com banners ou capas,
         --    as linhas de jogo ficam mais altas; as de coleção continuam iguais. `this` é a lista,
         --    guardada pelo plugin para refazer as alturas quando a opção muda.
         {

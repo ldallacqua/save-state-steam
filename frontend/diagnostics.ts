@@ -147,13 +147,14 @@ function surfaceCheck(id: Surface): Check {
 function rowArtCheck(): Check {
   const id = 'rowArt';
   const label = labels.rowArt;
-  if (!readPreference('row-banners', false)) return { id, label, tone: 'off', value: common.off };
+  const mode = readPreference<unknown>('row-art', 'icon');
+  if (mode !== 'banner' && mode !== 'cover') return { id, label, tone: 'off', value: common.off };
   const { list, row, art } = rowArtSeen;
   if (!list && !row) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
-  // Sem a altura, a linha não pede o banner: a lista fica como a Steam desenha.
+  // Sem a altura, a linha não pede a imagem: a lista fica como a Steam desenha.
   if (!list) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowHeightUnavailable, note: 'row-height' };
   if (!row || !art) return { id, label, tone: 'warn', value: text.partial, hint: text.rowArtPartial, note: row ? 'row-art' : 'row' };
-  return { id, label, tone: 'ok', value: text.active };
+  return { id, label, tone: 'ok', value: text.active, note: mode };
 }
 
 function collectionsCheck(): Check {
