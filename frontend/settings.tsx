@@ -43,6 +43,7 @@ import {
   summarize,
   type Tone,
 } from './diagnostics';
+import { getLibraryViewVersion, getRowBanners, setRowBanners, subscribeLibraryView } from './library-view';
 import { strings } from './localization';
 
 const { common, guide: guideText, settings: text } = strings;
@@ -228,6 +229,18 @@ function AutoHoldSection() {
 }
 
 // =====================================================================
+// Banners na lista de jogos: troca o ícone pelo banner, em linhas mais altas
+// =====================================================================
+function RowBannersSection() {
+  useSyncExternalStore(subscribeLibraryView, getLibraryViewVersion);
+  return (
+    <Field label={text.rowBanners} description={text.rowBannersDescription}>
+      <Toggle value={getRowBanners()} onChange={setRowBanners} />
+    </Field>
+  );
+}
+
+// =====================================================================
 // Esconder jogos adultos: a lista fica dentro do mesmo card
 // =====================================================================
 function AdultSection() {
@@ -280,6 +293,7 @@ type CopyState = 'idle' | 'copied' | 'failed';
 function DiagnosticsSection() {
   useSyncExternalStore(subscribeDiagnostics, getDiagnosticsVersion);
   useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
+  useSyncExternalStore(subscribeLibraryView, getLibraryViewVersion);
   const [env, setEnv] = useState<Environment | null>(null);
   const [copy, setCopy] = useState<CopyState>('idle');
   /** null = automático: aberto quando algo precisa de atenção */
@@ -376,6 +390,7 @@ export function SettingsPanel() {
       <AutoPlaySection />
       <AutoHoldSection />
       <CollectionsSection />
+      <RowBannersSection />
       <AdultSection />
       <DiagnosticsSection />
     </>

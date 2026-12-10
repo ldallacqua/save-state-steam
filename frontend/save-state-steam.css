@@ -169,7 +169,41 @@
 .ss-tile-accent[data-status="retired"]{--c:var(--ss-retired)} .ss-tile-accent[data-status="dropped"]{--c:var(--ss-dropped)}
 .ss-tile-accent[data-status="trash"]{--c:var(--ss-trash)} .ss-tile-accent[data-status="played"]{--c:var(--ss-played)}
 
-@media (prefers-reduced-motion: reduce) { .ss-badge, .ss-chip, .ss-chip-caret, .ss-menu, .ss-menu-item { transition: none !important; } }
+/* ---------- tamanho das capas (cabeçalho da coleção, depois de "Ordenar por") ---------- */
+/* Fica no canto direito que a Steam já reserva (CollectionOptionsRightJustified: flex, nowrap,
+   4px de margem embaixo). A linha alinha pela base (flex-end) e o grupo (26px) é mais alto que o
+   "Ordenar por" (~20px): descer 7px põe os dois centros na mesma linha. O título copia o rótulo
+   nativo do "Ordenar por" (12px, peso 100, 1px de espaçamento, #a0a1a5). */
+.ss-size { display: inline-flex; align-items: center; gap: 8px; flex: none; transform: translateY(7px); font-family: var(--ss-font); }
+.ss-size-heading { font: 100 12px/18px var(--ss-font); letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; color: #a0a1a5; }
+.ss-size-options { display: inline-flex; gap: 2px; padding: 2px; border-radius: 4px; background: rgba(0,0,0,.24); box-shadow: inset 0 0 0 1px var(--ss-border); }
+.ss-size-option {
+  appearance: none; -webkit-appearance: none; margin: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 22px; padding: 0 7px; border: 0; border-radius: 3px;
+  background: transparent; color: var(--ss-text-dim);
+  font: 600 12px/1 var(--ss-font); letter-spacing: .04em; text-transform: none; text-shadow: none; outline: none;
+  transition: background var(--ss-dur) var(--ss-ease), color var(--ss-dur) var(--ss-ease);
+}
+.ss-size-option:hover { background: var(--ss-surface-hover); color: var(--ss-text); }
+.ss-size-option:active { background: var(--ss-surface-press); }
+.ss-size-option[aria-pressed="true"] { background: #3d4450; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.45); }
+.ss-size-option:focus-visible { box-shadow: 0 0 0 2px var(--ss-focus); color: var(--ss-text); }
+.ss-size-option[aria-pressed="true"]:focus-visible { box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 0 0 2px var(--ss-focus); color: #fff; }
+/* automático: nenhum tamanho fixo; o título ganha "· AUTO" e o grupo fica mais apagado até a primeira escolha */
+.ss-size[data-automatic="true"] .ss-size-options { box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+
+/* ---------- banners na lista de jogos (no lugar do ícone) ---------- */
+/* A imagem é o componente da Steam: div com proporção por padding-top e <img> absoluto com
+   object-fit: cover. A Steam fixa o ícone em 20×20 com 2 classes; com 3, estas regras ganham
+   dela e da proporção do cabeçalho. 36px de altura cabem na linha de 40px (2px de folga). */
+.ss-row-art.ss-row-art.ss-row-art {
+  flex: none; box-sizing: border-box; width: 77px; height: 36px; padding: 0; margin-inline-end: 10px;
+  border-radius: 3px; overflow: hidden; vertical-align: middle;
+  background: rgba(255,255,255,.04); box-shadow: 0 0 0 1px rgba(0,0,0,.55);
+}
+
+@media (prefers-reduced-motion: reduce) { .ss-badge, .ss-chip, .ss-chip-caret, .ss-menu, .ss-menu-item, .ss-size-option { transition: none !important; } }
 
 /* ---------- painel de configurações (drawer do Millennium) ---------- */
 /* Cada Field é um card #23262e com ≈240px úteis; label 14/18, descrição 12/16 #8b929a.

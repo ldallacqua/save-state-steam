@@ -5,6 +5,7 @@ import { startAutoHold } from './auto-hold';
 import { readUserCollections, start } from './collections';
 import { ContextMenuItems } from './context-menu';
 import { RowBadge, StatusPicker } from './components';
+import { CoverSizePicker, gameRowHeight, rowArt, rowArtClass } from './library-view';
 import { SettingsPanel } from './settings';
 
 /**
@@ -12,9 +13,11 @@ import { SettingsPanel } from './settings';
  *   RowBadge     → fim de cada linha da lista de jogos
  *   StatusPicker → barra do botão Jogar, na página do jogo
  *   ContextMenuItems → submenu "Status ▸" no menu do botão direito (troca Adicionar a / Remover de)
+ *   CoverSizePicker  → P/M/G no cabeçalho das coleções, ao lado de "Ordenar por"
+ *   rowArt, rowArtClass, gameRowHeight → banners no lugar dos ícones da lista de jogos
  */
 /** @ffi */
-export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems };
+export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems, CoverSizePicker, rowArt, rowArtClass, gameRowHeight };
 
 const Icon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" style={{ marginRight: 5 }} aria-hidden="true">

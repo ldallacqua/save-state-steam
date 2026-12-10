@@ -14,11 +14,19 @@ flowchart LR
 
 ## Startup and fallbacks
 
-The Lua backend patches three points in Steam's Library bundle. The patch looks up `SaveStateHooks` only when Millennium exposes its plugin registry. A missing row badge or picker renders an empty extension slot. A missing context menu hook leaves Steam's menu in place. The frontend checks that the collection store is ready before reading getters that depend on data loaded from Steam storage.
+The Lua backend patches six points in Steam's Library bundle. The patch looks up `SaveStateHooks` only when Millennium exposes its plugin registry. A missing row badge, picker, or cover size choice renders an empty extension slot. A missing context menu hook leaves Steam's menu in place. The frontend checks that the collection store is ready before reading getters that depend on data loaded from Steam storage.
 
 `frontend/diagnostics.ts` turns these fallbacks into a visible state. A patch only runs when Steam renders its part of the UI, so each inserted component reports when Steam calls it and when it takes a fallback path. Error boundaries report caught errors. The method hooks for exclusive statuses, the adult filter, and the keyboard pause expose their install state. The settings panel lists each integration and copies a report with the extension, Millennium, and Steam versions. The report leaves out game and collection names.
 
 `scripts/check-patches.js` checks that each patch matches exactly once in an installed build and that the transformed JavaScript parses. The browser harness tests the plugin bundle against a local simulation. A live Steam smoke test covers client behavior the simulation cannot reproduce.
+
+## Library view
+
+`frontend/library-view.tsx` holds two changes to how the Library looks. Both use Steam's own rendering.
+
+**Cover size** sits in the collection header, inside the right-aligned area Steam keeps beside **Sort by**. It reads and writes Steam's `library_display_size` client setting (0 automatic, 1 small, 2 medium, 3 large) through `window.settingsStore`, so the collection grid measures its covers again and the value also appears in Steam's Library settings. Steam does not notify code outside its stores, so the choice rereads the setting once a second while it is visible. On automatic, no size is selected.
+
+**Sidebar banners** need three patches together. The game list is virtualized with a fixed row height, so one patch asks the extension for the height of game rows (collection rows keep theirs) and keeps a reference to the list to recompute heights when the option changes. Another patch passes `ssArt` to the row icon, and the third uses it to request the store header (asset type 3) from Steam's image component in place of the icon (type 4). A row asks for the banner only after the height patch has run, so a missing height patch leaves the icons in place. The download ring is skipped in banner rows; the row text still shows progress.
 
 ## Status updates
 

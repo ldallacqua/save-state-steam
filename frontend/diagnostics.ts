@@ -8,14 +8,16 @@ import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
 import { strings } from './localization';
+import { readPreference } from './preferences';
 import { hasSteamKeyboardPause } from './steam-keyboard';
 
 const { common, diagnostics: text, labels } = strings;
 
 // ---------- partes da UI inseridas pelos patches ----------
-export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu';
-/** no-portal: menu do seletor sem portal · menu-parts: peças do menu da Steam não encontradas · render-error: Boundary pegou um erro */
-export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'render-error';
+export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize';
+/** no-portal: menu do seletor sem portal · menu-parts: peças do menu da Steam não encontradas ·
+ *  no-setting: a Steam não tem library_display_size · render-error: Boundary pegou um erro */
+export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'no-setting' | 'render-error';
 
 interface SurfaceState {
   seen: boolean;
@@ -26,7 +28,13 @@ const surfaces: Record<Surface, SurfaceState> = {
   rowBadge: { seen: false, issue: null },
   statusPicker: { seen: false, issue: null },
   contextMenu: { seen: false, issue: null },
+  coverSize: { seen: false, issue: null },
 };
+
+// Banners na lista: três patches precisam funcionar juntos. list = altura das linhas (patch 5),
+// row = a linha pede o banner (patch 1), art = o ícone vira banner (patch 4).
+export type RowArtPart = 'list' | 'row' | 'art';
+const rowArtSeen: Record<RowArtPart, boolean> = { list: false, row: false, art: false };
 
 const listeners = new Set<() => void>();
 let version = 0;
@@ -61,6 +69,13 @@ export function markSeen(surface: Surface, issue: SurfaceIssue | null = null) {
   if (s.seen && s.issue === issue) return;
   s.seen = true;
   s.issue = issue;
+  changed();
+}
+
+/** Chamado a cada linha da lista de jogos: só a primeira vez de cada parte conta. */
+export function markRowArt(part: RowArtPart) {
+  if (rowArtSeen[part]) return;
+  rowArtSeen[part] = true;
   changed();
 }
 
@@ -106,6 +121,9 @@ const SURFACE_ISSUES: Record<Surface, Partial<Record<SurfaceIssue, Pick<Check, '
   contextMenu: {
     'menu-parts': { tone: 'error', value: text.unavailable, hint: text.menuFallback },
   },
+  coverSize: {
+    'no-setting': { tone: 'error', value: text.unavailable, hint: text.coverSizeUnavailable },
+  },
 };
 
 function surfaceCheck(id: Surface): Check {
@@ -124,6 +142,18 @@ function surfaceCheck(id: Surface): Check {
   }
   if (s.seen) return { id, label, tone: 'ok', value: text.active };
   return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
+}
+
+function rowArtCheck(): Check {
+  const id = 'rowArt';
+  const label = labels.rowArt;
+  if (!readPreference('row-banners', false)) return { id, label, tone: 'off', value: common.off };
+  const { list, row, art } = rowArtSeen;
+  if (!list && !row) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
+  // Sem a altura, a linha não pede o banner: a lista fica como a Steam desenha.
+  if (!list) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowHeightUnavailable, note: 'row-height' };
+  if (!row || !art) return { id, label, tone: 'warn', value: text.partial, hint: text.rowArtPartial, note: row ? 'row-art' : 'row' };
+  return { id, label, tone: 'ok', value: text.active };
 }
 
 function collectionsCheck(): Check {
@@ -228,7 +258,8 @@ export function getChecks(): Check[] {
   };
   return [
     safe('collections', collectionsCheck),
-    ...(['rowBadge', 'statusPicker', 'contextMenu'] as const).map((id) => safe(id, () => surfaceCheck(id))),
+    ...(['rowBadge', 'statusPicker', 'contextMenu', 'coverSize'] as const).map((id) => safe(id, () => surfaceCheck(id))),
+    safe('rowArt', rowArtCheck),
     safe('exclusive', exclusiveCheck),
     safe('autoPlay', autoPlayCheck),
     safe('autoHold', autoHoldCheck),

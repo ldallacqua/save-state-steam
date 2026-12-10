@@ -1071,6 +1071,115 @@
     restoreClipboard();
     m.unmount();
 
+    // 15) tamanho das capas: o seletor grava o library_display_size da Steam (0 auto, 1 P, 2 M, 3 G)
+    {
+      const writes = [];
+      let size = 0;
+      // Como o settingsStore da Steam: [valor, setter]; o valor só volta depois que a Steam grava.
+      window.settingsStore = {
+        GetClientSetting: (name) => name === 'library_display_size'
+          ? [size, (v) => { writes.push(v); setTimeout(() => { size = v; }, 40); return Promise.resolve(); }]
+          : [undefined, () => {}],
+      };
+      const picker = mount(h(H.CoverSizePicker, {}));
+      const options = () => [...picker.div.querySelectorAll('.ss-size-option')];
+      const pressed = () => options().map((b) => b.getAttribute('aria-pressed')).join();
+      const heading = () => picker.div.querySelector('.ss-size-heading')?.textContent;
+      check('capas: P, M e G com nome completo; no automático nenhum fica marcado e o título diz Auto',
+        options().map((b) => b.textContent).join() === 'P,M,G' && options()[2].getAttribute('aria-label') === 'Capas grandes' &&
+        pressed() === 'false,false,false' && picker.div.querySelector('.ss-size')?.dataset.automatic === 'true' &&
+        heading() === 'Capas · Auto',
+        `${options().map((b) => b.textContent).join()} ${pressed()} ${heading()}`);
+      options()[2].click();
+      await wait();
+      check('capas: G grava 3 na Steam e fica marcado antes da resposta', writes.join() === '3' && pressed() === 'false,false,true', `${writes} ${pressed()}`);
+      options()[2].click();
+      await wait();
+      check('capas: clicar no tamanho já escolhido não grava de novo', writes.join() === '3', String(writes));
+      await wait(1200);
+      check('capas: depois da resposta da Steam, G continua marcado e o título perde o Auto',
+        size === 3 && pressed() === 'false,false,true' && heading() === 'Capas', `${pressed()} ${heading()}`);
+      size = 1; // mudado em Configurações → Biblioteca
+      await wait(1200);
+      check('capas: mudança feita nas configurações da Steam aparece no seletor', pressed() === 'true,false,false', pressed());
+      picker.unmount();
+
+      window.settingsStore = {};
+      const missing = mount(h(H.CoverSizePicker, {}));
+      check('capas: Steam sem a configuração, o seletor não aparece', missing.div.innerHTML === '', missing.div.innerHTML);
+      missing.unmount();
+      m = mount(settingsPanel().content);
+      await wait(80);
+      await openDiag(m.div);
+      const sizeDiag = diagOf(m.div, 'Tamanho das capas');
+      check('diagnóstico: Steam sem a configuração deixa o tamanho das capas Indisponível',
+        sizeDiag?.tone === 'error' && sizeDiag.hint.includes('não tem o tamanho das capas'), JSON.stringify(sizeDiag));
+      m.unmount();
+      window.settingsStore = { GetClientSetting: () => [2, () => Promise.resolve()] };
+      mount(h(H.CoverSizePicker, {})).unmount();
+      delete window.settingsStore;
+    }
+
+    // 16) banners na lista de jogos: altura das linhas (patch 5), pedido da linha (patch 1), imagem (patch 4)
+    {
+      const recomputed = [];
+      const list = { m_listRef: { current: { recomputeRowHeights: (i) => recomputed.push(i) } } };
+      check('banners desligados: linha de jogo com a altura da Steam e sem banner',
+        H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && localStorage.getItem('save-state-steam:row-banners') === null);
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const toggle = () => fieldOf(m.div, 'Banners na lista de jogos')?.querySelector('[data-toggle]');
+      check('painel tem a opção de banners, desligada', toggle()?.getAttribute('aria-checked') === 'false');
+      toggle()?.click();
+      await wait();
+      check('ligar os banners: linhas de 40px, a lista aberta refaz as alturas e a escolha fica guardada',
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 40 && H.rowArt() === true &&
+        localStorage.getItem('save-state-steam:row-banners') === 'true' && toggle()?.getAttribute('aria-checked') === 'true',
+        `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
+      check('a imagem do banner ganha a classe do plugin',
+        H.rowArtClass('GameIcon') === 'GameIcon ss-row-art');
+      await wait(); // o diagnóstico redesenha num lote, depois das marcações
+      await openDiag(m.div);
+      const bannerDiag = diagOf(m.div, 'Banners na lista');
+      check('diagnóstico: banners Ativos quando altura, linha e imagem funcionaram', bannerDiag?.tone === 'ok', JSON.stringify(bannerDiag));
+
+      // A regra da Steam fixa o ícone em 20×20 (2 classes) e o cabeçalho usa proporção por padding-top.
+      const steamCss = document.createElement('style');
+      steamCss.textContent = '.x-row .x-icon{height:20px;width:20px;margin-inline-end:5px;border-radius:2px}' +
+        '.x-asset{display:inline-block;position:relative}.x-asset.x-landscape{padding-top:46.7391304348%}' +
+        '.x-landscape .x-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}';
+      document.head.appendChild(steamCss);
+      const row = mount(h('div', {
+        className: 'x-row',
+        children: h('div', {
+          style: { display: 'flex', alignItems: 'center', padding: '2px 4px' },
+          children: [
+            h('div', { key: 'a', className: 'x-asset x-landscape ' + H.rowArtClass('x-icon'), children: h('img', { className: 'x-img', alt: '' }) }),
+            h('span', { key: 'n', children: 'Nome do jogo' }),
+          ],
+        }),
+      }));
+      const art = row.div.querySelector('.ss-row-art').getBoundingClientRect();
+      const line = row.div.firstChild.getBoundingClientRect();
+      check('banner ganha da regra 20×20 da Steam: 77×36, numa linha de 40px', art.width === 77 && art.height === 36 && line.height === 40,
+        `${art.width}×${art.height} linha ${line.height}`);
+      row.unmount();
+      steamCss.remove();
+
+      toggle()?.click();
+      await wait();
+      check('desligar os banners volta a altura da Steam e refaz as alturas',
+        recomputed.join() === '0,0' && H.gameRowHeight(list, 26) === 26 && H.rowArt() === false &&
+        diagOf(m.div, 'Banners na lista')?.tone === 'off', String(recomputed));
+      list.m_listRef.current = null; // biblioteca fechada
+      toggle()?.click();
+      await wait();
+      toggle()?.click();
+      await wait();
+      check('lista fechada não quebra a troca e não é refeita', recomputed.join() === '0,0', String(recomputed));
+      m.unmount();
+    }
+
     out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
     document.title = fails === 0 ? 'PASS' : 'FAIL';
     document.getElementById('results').textContent = out.join('\n');
