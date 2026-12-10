@@ -11,4 +11,6 @@ if (process.argv.includes('--install')) {
   const archive = path.join(out, pluginId() + '.star');
   const bundle = starlight(['-i', archive, '-q', 'frontend:bundle.js'], { maxBuffer: 64 << 20 });
   fs.writeFileSync(path.join(out, 'frontend.bundle.js'), bundle);
+  const webkit = starlight(['-i', archive, '-q', 'webkit:bundle.js'], { maxBuffer: 64 << 20 });
+  fs.writeFileSync(path.join(out, 'webkit.bundle.js'), webkit);
 }

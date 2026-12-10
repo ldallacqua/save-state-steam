@@ -366,7 +366,7 @@ function DiagnosticsSection() {
               <li key={c.id} className="ss-diag-row">
                 <span className="ss-diag-label">{c.label}</span>
                 <DiagStatus tone={c.tone}>{c.value}</DiagStatus>
-                {c.hint && (c.tone === 'warn' || c.tone === 'error') && <p className="ss-diag-hint">{c.hint}</p>}
+                {c.hint && (c.tone === 'warn' || c.tone === 'error' || c.tone === 'waiting') && <p className="ss-diag-hint">{c.hint}</p>}
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 # Architecture
 
-Save State for Steam runs in the Steam desktop client through Millennium. Starlight packages a Lua backend and a TypeScript/React frontend in one `.star` archive.
+Save State for Steam runs in the Steam desktop client through Millennium. Starlight packages a Lua backend, a TypeScript/React frontend for the Library (SharedJSContext), and a small webkit module for Store pages in one `.star` archive.
 
 ```mermaid
 flowchart LR
@@ -52,4 +52,14 @@ Preferences live under `save-state-steam:` in the Steam browser profile. `fronte
 
 The optional adult filter uses Steam content descriptors and refreshes visibility in its Library UI. The filter leaves the stored memberships and Hidden collection intact. Its visibility scope is limited to Library surfaces that use the intercepted Steam check.
 
-The panic button is a seventh patch in the sidebar header, after Steam's collections button. It turns the same filter on and reads the main window route from `MainWindowBrowserManager`. If the open page is an adult game's, it navigates to the Library home with Millennium's `Navigation`, or with Steam's own history when that is missing. The button renders nothing while the filter is on, when the Library has no adult games, or when the filter could not be installed, so turning the filter off stays in the settings panel.
+## Store wishlist
+
+`webkit/index.ts` runs in every page Steam opens and acts only on the Store wishlist. It cannot read the Library preferences, so `frontend/adult-filter.ts` copies **Hide adult games** to Millennium's plugin configuration (`hideAdult`) at startup and on every change. The page reads that key, subscribes to it, and checks it every few seconds while visible. The page itself has no way to show the games again.
+
+Wishlist games are usually not in the Library, so the page asks `IStoreBrowseService/GetItems` for their content descriptors. It sends the app IDs of the rows on screen in batches, with the Store country from Steam's `steamCountry` cookie, and asks the US store for games that the first country does not describe. `shared/adult-content.ts` holds the adult rule for both sides. Answers stay in the Store's local storage for 30 days, or one day for games without an answer, so the page also classifies rows while the filter is off and the panic button acts at once.
+
+The wishlist is a virtual list. Each rendered row is a `[data-index]` element that the list measures, with the game in `data-ds-appid`. A mutation observer marks rows before they paint. A hidden row keeps its element but not its content, so it measures zero and the list moves the next rows up. With the filter on, a row still waiting for an answer stays invisible at its usual height. If the Store API fails, those rows show and the page waits a minute before asking again. The page writes a summary to the plugin configuration (`wishlistStatus`: row count, whether the API answered, and whether rows were found) for the diagnostics. It contains no game names or IDs.
+
+## Panic button
+
+The panic button is a seventh patch in the sidebar header, after Steam's collections button. It turns the same filter on and reads the main window route from `MainWindowBrowserManager`. If the open page is an adult game's, it navigates to the Library home with Millennium's `Navigation`, or with Steam's own history when that is missing. The button renders nothing while the filter is on, when the Library has no adult games, or when the filter could not be installed, so turning the filter off stays in the settings panel. Because it changes the same setting, it also hides adult games in an open Store wishlist.

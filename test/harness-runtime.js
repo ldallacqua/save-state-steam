@@ -50,7 +50,27 @@
     onChange: (e) => p.onChange && p.onChange(p.rgOptions.find((o) => String(o.data) === e.target.value)),
     children: p.rgOptions.map((o) => h('option', { key: String(o.data), value: String(o.data), children: o.label })),
   });
-  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown };
+  // Configuração do plugin no Millennium. O compilador põe o nome do plugin na frente de cada chamada.
+  const pluginConfigStore = {};
+  const configWatchers = [];
+  const pluginConfig = {
+    get: async (plugin, key) => pluginConfigStore[plugin]?.[key],
+    set: async (plugin, key, value) => {
+      (pluginConfigStore[plugin] ||= {})[key] = value;
+      configWatchers.filter((w) => w.plugin === plugin).forEach((w) => w.cb(key, value));
+    },
+  };
+  const subscribePluginConfig = (plugin, cb) => {
+    const w = { plugin, cb };
+    configWatchers.push(w);
+    return () => configWatchers.splice(configWatchers.indexOf(w), 1);
+  };
+  window.__config = {
+    get: (key) => pluginConfigStore[window.__PLUGIN_ID]?.[key],
+    // como a página da loja grava: passa pelo Millennium e avisa quem acompanha
+    set: (key, value) => pluginConfig.set(window.__PLUGIN_ID, key, value),
+  };
+  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown, pluginConfig, subscribePluginConfig };
   window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = {}; // onde o Millennium guarda o painel de configurações
 
   // Versões fictícias para o relatório de diagnóstico (onde o Millennium e a Steam as publicam).
@@ -1280,6 +1300,8 @@
       };
       const wentTo = () => [...navigated, ...pushed].join();
       check('pânico: começa com os jogos adultos à mostra', localStorage.getItem('save-state-steam:hide-adult') !== 'true' && !ov(adultApp.appid).BIsAppBlocked());
+      check('lista de desejos: ao iniciar, a configuração do plugin recebe o filtro desligado', window.__config.get('hideAdult') === false,
+        String(window.__config.get('hideAdult')));
 
       let panic = mount(h(H.PanicButton, {}));
       const button = () => panic.div.querySelector('.ss-panic');
@@ -1289,6 +1311,7 @@
       await wait();
       check('pânico: um clique esconde os jogos adultos e guarda a escolha',
         ov(adultApp.appid).BIsAppBlocked() === true && localStorage.getItem('save-state-steam:hide-adult') === 'true');
+      check('pânico: a lista de desejos recebe o filtro ligado pela configuração do plugin', window.__config.get('hideAdult') === true);
       check('pânico: fora da página de um jogo adulto, a página fica onde está', wentTo() === '', wentTo());
       check('pânico: com os jogos escondidos o botão some', !button(), panic.div.innerHTML);
 
@@ -1299,7 +1322,8 @@
       adultToggle().click();
       await wait();
       check('pânico: desligar nas configurações mostra os jogos, grava a escolha e traz o botão de volta',
-        !ov(adultApp.appid).BIsAppBlocked() && !!button() && localStorage.getItem('save-state-steam:hide-adult') === 'false',
+        !ov(adultApp.appid).BIsAppBlocked() && !!button() && localStorage.getItem('save-state-steam:hide-adult') === 'false' &&
+        window.__config.get('hideAdult') === false,
         panic.div.innerHTML.slice(0, 80));
 
       window.MainWindowBrowserManager.m_lastLocation.pathname = '/library/app/' + adultApp.appid;
@@ -1316,6 +1340,41 @@
       panic.unmount();
       window.MILLENNIUM_API.Navigation = prevNav;
       delete window.MainWindowBrowserManager;
+    }
+
+    // 18) lista de desejos: a página da loja (webkit) conta como foi pela configuração do plugin
+    {
+      m = mount(settingsPanel().content);
+      await wait(80);
+      await openDiag(m.div);
+      const wl = () => diagOf(m.div, 'Lista de desejos');
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      check('lista de desejos: Desligado com o filtro desligado', wl()?.tone === 'off', JSON.stringify(wl()));
+      check('a descrição do filtro fala da lista de desejos',
+        /da Biblioteca e da lista de desejos/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
+      adultToggle().click();
+      await wait();
+      check('lista de desejos: filtro ligado e lista ainda não aberta, Aguardando com a dica',
+        wl()?.tone === 'waiting' && wl().hint.includes('Abra a lista de desejos'), JSON.stringify(wl()));
+      const report = async (status) => {
+        await window.__config.set('wishlistStatus', status);
+        await wait();
+      };
+      await report({ at: Date.now(), rows: 12, lookup: 'ok', structure: 'ok' });
+      check('lista de desejos: Ativo quando a página achou os jogos e a loja respondeu', wl()?.tone === 'ok', JSON.stringify(wl()));
+      await report({ at: Date.now(), rows: 12, lookup: 'failed', structure: 'ok' });
+      check('lista de desejos: Parcial quando a loja não respondeu quais jogos são adultos',
+        wl()?.tone === 'warn' && wl().hint.includes('não respondeu'), JSON.stringify(wl()));
+      await report({ at: Date.now(), rows: 0, lookup: 'ok', structure: 'missing' });
+      check('lista de desejos: Indisponível quando a página mudou e os jogos não foram achados',
+        wl()?.tone === 'error' && wl().hint.includes('mudou'), JSON.stringify(wl()));
+      await report('não é um estado');
+      check('lista de desejos: um valor estranho na configuração volta para Aguardando', wl()?.tone === 'waiting', JSON.stringify(wl()));
+      adultToggle().click();
+      await wait();
+      check('lista de desejos: desligar o filtro volta para Desligado e avisa a loja',
+        wl()?.tone === 'off' && window.__config.get('hideAdult') === false, JSON.stringify(wl()));
+      m.unmount();
     }
 
     out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);

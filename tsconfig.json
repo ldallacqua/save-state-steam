@@ -27,6 +27,8 @@
   },
   "include": [
     "frontend/**/*",
+    "webkit/**/*",
+    "shared/**/*",
     ".millennium/**/*.d.ts"
   ]
 }

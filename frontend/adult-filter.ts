@@ -1,10 +1,7 @@
 // Esconder jogos adultos — um botão nas configurações do plugin e o botão de pânico da lista de jogos.
 //
-// Quais jogos: os que a própria Steam marca com o descritor de conteúdo
-//   3 = conteúdo sexual só para adultos, ou
-//   4 = nudez ou conteúdo sexual frequente.
-// São os dois que a loja da Steam já esconde por padrão. "Alguma nudez" (1), violência (2) e
-// "conteúdo maduro" (5) ficam de fora: pegariam The Witcher, Baldur's Gate e afins.
+// Quais jogos: os que a própria Steam marca com conteúdo sexual (regra em shared/adult-content.ts,
+// a mesma da lista de desejos).
 //
 // Como somem: toda lista da biblioteca (coleções, Página inicial, recentes, coleções dinâmicas)
 // pergunta ao jogo `BIsAppBlocked()`, que é o filtro do Modo Família. Com o botão ligado, a nossa
@@ -13,12 +10,16 @@
 //
 // Para as listas reagirem na hora: toda lista "visível" da Steam consulta a coleção Ocultos para
 // cada jogo. Trocar o conjunto dela por uma cópia igual faz a Steam recalcular as listas.
+//
+// A lista de desejos fica numa página da loja (webkit/index.ts), que não enxerga as preferências
+// daqui: o valor também vai para a configuração do plugin no Millennium, que a loja lê.
+import { pluginConfig } from 'millennium';
+import { ADULT_DESCRIPTORS, HIDE_ADULT_CONFIG_KEY } from '../shared/adult-content';
 import { notify } from './collections';
 import { findOwner, hookMethod } from './method-hook';
 import { readPreference, writePreference } from './preferences';
 
 const PATCHED = '__saveStateAdultPatched';
-export const ADULT_DESCRIPTORS = [3, 4];
 
 interface Overview {
   appid: number;
@@ -215,9 +216,24 @@ function reachableCollections(cs: any): any[] {
   return [...out];
 }
 
+/** Leva o valor para a configuração do plugin, onde a página da lista de desejos lê. */
+function shareHide() {
+  try {
+    // O tipo do Millennium só aceita texto na forma curta, mas a configuração guarda qualquer JSON.
+    // A chamada fica direta: o compilador do Millennium acrescenta o nome do plugin nela.
+    void pluginConfig.set(HIDE_ADULT_CONFIG_KEY, hide as unknown as string).catch((e: unknown) => {
+      console.warn('[save-state-steam] a lista de desejos não recebeu o filtro adulto', e);
+    });
+  } catch (e) {
+    // Millennium sem configuração de plugin: a lista de desejos fica sem o filtro.
+    console.warn('[save-state-steam] a lista de desejos não recebeu o filtro adulto', e);
+  }
+}
+
 export function setHideAdult(v: boolean) {
   hide = v;
   writePreference('hide-adult', v);
+  shareHide();
   install();
   if (state === 'ok') refreshLibrary();
   notify();
@@ -225,6 +241,7 @@ export function setHideAdult(v: boolean) {
 
 /** Liga o filtro assim que a Steam carregar os jogos (idempotente). */
 export function startAdultFilter() {
+  shareHide(); // a preferência daqui é a que vale, inclusive se a configuração do Millennium foi perdida
   if (timer || state !== 'pending') return;
   install();
   if (state !== 'pending') return;

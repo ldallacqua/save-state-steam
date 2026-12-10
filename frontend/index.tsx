@@ -1,6 +1,7 @@
 // Save State for Steam — ponto de entrada do frontend (roda no SharedJSContext da Steam).
 import { definePlugin } from 'millennium';
 import { startAdultFilter } from './adult-filter';
+import { watchWishlistStatus } from './diagnostics';
 import { startAutoHold } from './auto-hold';
 import { readUserCollections, start } from './collections';
 import { ContextMenuItems } from './context-menu';
@@ -42,6 +43,7 @@ export default definePlugin(() => {
     startAutoHold();
   };
   boot();
+  watchWishlistStatus();
 
   return {
     title: 'Save State for Steam',

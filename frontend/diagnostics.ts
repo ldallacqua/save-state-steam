@@ -3,6 +3,9 @@
 // Os patches do backend só rodam quando a Steam desenha a parte da UI onde eles ficam. Por isso
 // os componentes avisam aqui quando são chamados ("visto") e quando caem num caminho alternativo.
 // Os ganchos de métodos (AddApps, BIsAppBlocked, teclado) já guardam o próprio estado.
+// A lista de desejos roda numa página da loja e conta como foi pela configuração do plugin.
+import { pluginConfig, subscribePluginConfig } from 'millennium';
+import { WISHLIST_STATUS_CONFIG_KEY, parseWishlistStatus, type WishlistStatus } from '../shared/adult-content';
 import { getAdultFilterState, isHidingAdult } from './adult-filter';
 import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
@@ -246,6 +249,50 @@ function adultCheck(): Check {
   return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: text.active } : { id: 'adult', label, tone: 'off', value: common.off };
 }
 
+// ---------- lista de desejos (página da loja) ----------
+let wishlist: WishlistStatus | null = null;
+let wishlistReadAt = 0;
+
+function takeWishlistStatus(value: unknown) {
+  const next = parseWishlistStatus(value);
+  if (JSON.stringify(next) === JSON.stringify(wishlist)) return;
+  wishlist = next;
+  changed();
+}
+
+function readWishlistStatus() {
+  wishlistReadAt = Date.now();
+  try {
+    void pluginConfig.get(WISHLIST_STATUS_CONFIG_KEY).then(takeWishlistStatus, () => {});
+  } catch {
+    /* Millennium sem configuração de plugin */
+  }
+}
+
+/** Lê como foi a última lista de desejos aberta e acompanha as próximas. */
+export function watchWishlistStatus() {
+  readWishlistStatus();
+  try {
+    subscribePluginConfig((key, value) => {
+      if (key === WISHLIST_STATUS_CONFIG_KEY) takeWishlistStatus(value);
+    });
+  } catch {
+    /* sem aviso: o painel relê ao ser aberto */
+  }
+}
+
+function wishlistCheck(): Check {
+  const id = 'wishlist';
+  const label = labels.wishlist;
+  if (Date.now() - wishlistReadAt > 5000) readWishlistStatus(); // o aviso pode não atravessar da loja
+  if (!isHidingAdult()) return { id, label, tone: 'off', value: common.off };
+  if (!wishlist) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen, hint: text.wishlistOpen };
+  const note = `rows=${wishlist.rows}`;
+  if (wishlist.structure === 'missing') return { id, label, tone: 'error', value: text.unavailable, hint: text.wishlistChanged, note: 'no-rows' };
+  if (wishlist.lookup === 'failed') return { id, label, tone: 'warn', value: text.partial, hint: text.wishlistLookupFailed, note: 'lookup-failed' };
+  return { id, label, tone: 'ok', value: text.active, note };
+}
+
 function keyboardCheck(): Check {
   const label = labels.keyboard;
   if (hasSteamKeyboardPause()) return { id: 'keyboard', label, tone: 'ok', value: text.active };
@@ -269,6 +316,7 @@ export function getChecks(): Check[] {
     safe('autoPlay', autoPlayCheck),
     safe('autoHold', autoHoldCheck),
     safe('adult', adultCheck),
+    safe('wishlist', wishlistCheck),
     safe('keyboard', keyboardCheck),
   ];
 }

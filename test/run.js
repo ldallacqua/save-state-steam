@@ -6,6 +6,7 @@ const fixture = require('./fixtures/library');
 
 const out = path.join(__dirname, 'out');
 const harness = pathToFileURL(path.join(out, 'harness.html')).href;
+const storeHarness = pathToFileURL(path.join(out, 'webkit.html')).href;
 
 const menuOpen = '.ss-menu[data-open="true"]';
 const settingsReady = 'body[data-ready="true"]';
@@ -72,6 +73,23 @@ async function verifyEnglish(browser) {
   console.log('PASS  English settings, picker, context menu, private diagnostics, and fallback');
 }
 
+/** Módulo das páginas da loja (webkit): filtro adulto na lista de desejos. */
+async function verifyStore(browser) {
+  const page = await browser.newPage({ viewport: { width: 1180, height: 1600 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error));
+  try {
+    await page.goto(storeHarness);
+    await page.waitForFunction(() => document.title === 'PASS' || document.title === 'FAIL', null, { timeout: 20000 });
+    const result = await page.locator('#results').textContent();
+    console.log(result);
+    if (errors.length) throw new AggregateError(errors, 'Unhandled errors in the store harness');
+    if (!result?.startsWith('ALL PASS')) process.exitCode = 1;
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const executablePath = process.env.CHROMIUM_PATH;
   const browser = await chromium.launch({ executablePath });
@@ -100,6 +118,7 @@ async function main() {
       if (!result?.startsWith('ALL PASS')) process.exitCode = 1;
       await page.close();
       await verifyEnglish(browser);
+      await verifyStore(browser);
     }
   } finally {
     await browser.close();
