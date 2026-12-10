@@ -21,6 +21,9 @@ export const portuguese = {
     mixed: "Vários",
     selectedCount: (n: number, total: number): string => `${n} de ${total} jogos`,
   },
+  panic: {
+    label: "Esconder jogos adultos agora",
+  },
   coverSize: {
     label: "Tamanho das capas",
     heading: "Capas",
@@ -66,7 +69,7 @@ export const portuguese = {
     enableResume: "Ligue a opção acima para o jogo voltar sozinho quando você abrir.",
     hideAdult: "Esconder jogos adultos",
     adultUnavailable: "Não deu para ligar nesta versão da Steam.",
-    adultDescription: "Esconde da Biblioteca os jogos com conteúdo sexual adulto ou nudez frequente. Não mexe nas coleções e vale só neste PC.",
+    adultDescription: "Esconde da Biblioteca os jogos com conteúdo sexual adulto ou nudez frequente. Não mexe nas coleções e vale só neste PC. O olho riscado no topo da lista de jogos liga isto na hora, e só aqui dá para mostrar de novo.",
     noAdultGames: "Nenhum jogo assim na sua biblioteca.",
     hideAdultList: "Ocultar a lista",
     showAdultList: (n: number): string => n === 1 ? 'Ver o jogo' : `Ver os ${n} jogos`,
@@ -95,6 +98,7 @@ export const portuguese = {
     keyboard: "Teclado no seletor",
     coverSize: "Tamanho das capas",
     rowArt: "Imagens na lista",
+    panicButton: "Botão de pânico",
   },
   diagnostics: {
     waitingTip: "Abra a Biblioteca, uma coleção, a página de um jogo e o menu do botão direito para concluir a checagem.",

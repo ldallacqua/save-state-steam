@@ -205,7 +205,22 @@
 }
 .ss-row-art.ss-row-art.ss-row-art.ss-row-art-cover { width: 28px; height: 42px; border-radius: 2px; }
 
-@media (prefers-reduced-motion: reduce) { .ss-badge, .ss-chip, .ss-chip-caret, .ss-menu, .ss-menu-item, .ss-size-option { transition: none !important; } }
+/* ---------- botão de pânico (topo da lista de jogos, depois do botão de coleções) ---------- */
+/* Copia o botão de coleções da Steam: 32px, fundo #25272d, canto de 2px, #3e4047 no hover. */
+.ss-panic-box { flex: 0 0 auto; display: flex; margin-inline-start: 4px; }
+.ss-panic {
+  appearance: none; -webkit-appearance: none; box-sizing: border-box; margin: 0; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border: 1px solid transparent; border-radius: 2px;
+  background: #25272d; color: #8b929a; outline: none;
+  transition: background-color var(--ss-dur) var(--ss-ease), color var(--ss-dur) var(--ss-ease);
+}
+.ss-panic:hover { background: #3e4047; color: #fff; }
+.ss-panic:active { background: #4b4e57; }
+.ss-panic:focus-visible { box-shadow: 0 0 0 2px var(--ss-focus); color: #fff; }
+.ss-panic svg { display: block; width: 18px; height: 18px; }
+
+@media (prefers-reduced-motion: reduce) { .ss-badge, .ss-chip, .ss-chip-caret, .ss-menu, .ss-menu-item, .ss-size-option, .ss-panic { transition: none !important; } }
 
 /* ---------- painel de configurações (drawer do Millennium) ---------- */
 /* Cada Field é um card #23262e com ≈240px úteis; label 14/18, descrição 12/16 #8b929a.

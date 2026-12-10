@@ -4,6 +4,7 @@
 
 - Added a cover size choice (**S**, **M**, **L**) to the header of each collection, beside **Sort by**. It sets Steam’s own Library display size, so the grid resizes at once and the choice also shows in Steam’s Library settings.
 - Added an optional setting to show each game’s banner or portrait cover in place of its icon in the Library sidebar, in taller rows. Custom artwork set in Steam shows too.
+- Added a panic button (a crossed-out eye) at the top of the Library sidebar, beside the collections button. One click turns on **Hide adult games** and leaves an adult game’s page if one is open. The button disappears while adult games are hidden; only the extension settings show them again.
 - Added an English interface alongside Brazilian Portuguese. The extension follows the Steam client language and falls back to English.
 - Added an optional automatic pause. A game in `PLAYING` that has not been opened for the chosen number of days moves to `ON HOLD`.
 - Added an optional move to `PLAYING` on launch, including for games without a status. Games in `PLAYED` or `COMPLETED` keep their status. Software, tools and games in more than one status are left alone.

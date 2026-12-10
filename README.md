@@ -16,6 +16,7 @@ _Preview generated from the test harness with fictional games._
 | --- | --- |
 | Library sidebar | A colored icon beside each game that has a status. |
 | Library sidebar images | Optional. Each game’s banner or portrait cover replaces its small icon in taller rows, so games are easier to recognize. Custom artwork shows too. |
+| Library sidebar header | A panic button (a crossed-out eye) beside the collections button. One click hides adult games at once and leaves an adult game’s page. It shows only when the Library has adult games and they are visible; the extension settings show them again. |
 | Collection view | A cover size choice (**S**, **M**, **L**) beside **Sort by**. It uses Steam’s own Library display size, which also appears in Steam’s Library settings. |
 | Game details | A status picker next to the Play controls. |
 | Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **No status** to clear the selection’s statuses. Regular collections retain their native menu entries. |

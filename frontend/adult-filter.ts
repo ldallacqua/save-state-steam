@@ -1,4 +1,4 @@
-// Esconder jogos adultos — um botão nas configurações do plugin.
+// Esconder jogos adultos — um botão nas configurações do plugin e o botão de pânico da lista de jogos.
 //
 // Quais jogos: os que a própria Steam marca com o descritor de conteúdo
 //   3 = conteúdo sexual só para adultos, ou
@@ -30,6 +30,7 @@ interface Overview {
 }
 interface AppStore {
   allApps?: Overview[];
+  GetAppOverviewByAppID?(appid: number): Overview | null | undefined;
 }
 
 let hide = readPreference('hide-adult', false);
@@ -69,6 +70,44 @@ export function getAdultGames(): { appid: number; name: string }[] {
     .filter((ov) => ov && ov.visible_in_game_list !== false && isAdult(ov))
     .map((ov) => ({ appid: ov.appid, name: ov.display_name || `App ${ov.appid}` }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Há algum jogo adulto na biblioteca? Para o botão de pânico aparecer só quando faz sentido. */
+export function hasAdultGames(): boolean {
+  try {
+    return (appStore()?.allApps ?? []).some((ov) => ov && ov.visible_in_game_list !== false && isAdult(ov));
+  } catch {
+    return false;
+  }
+}
+
+/** Rota da janela principal da Steam ("/library/app/570", por exemplo). */
+function currentPath(): string {
+  try {
+    return String((window as any).MainWindowBrowserManager?.m_lastLocation?.pathname ?? '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Botão de pânico: esconde os jogos adultos na hora e, se a página aberta for de um deles, volta
+ * para a Página inicial da Biblioteca. Mostrar de novo só pelas configurações do plugin.
+ * Devolve true quando pediu para sair da página.
+ */
+export function hideAdultNow(navigate: (path: string) => void): boolean {
+  setHideAdult(true);
+  const appid = Number(/\/app\/(\d+)/.exec(currentPath())?.[1]);
+  if (!appid) return false;
+  let ov: Overview | null | undefined;
+  try {
+    ov = appStore()?.GetAppOverviewByAppID?.(appid);
+  } catch {
+    return false;
+  }
+  if (!isAdult(ov)) return false;
+  navigate('/library/home');
+  return true;
 }
 
 function install() {

@@ -23,6 +23,9 @@ export const english: typeof portuguese = {
     mixed: "Mixed",
     selectedCount: (n: number, total: number): string => `${n} of ${total} games`,
   },
+  panic: {
+    label: "Hide adult games now",
+  },
   coverSize: {
     label: "Cover size",
     heading: "Covers",
@@ -68,7 +71,7 @@ export const english: typeof portuguese = {
     enableResume: "Turn on the option above to move it back when you open it.",
     hideAdult: "Hide adult games",
     adultUnavailable: "Unavailable in this Steam version.",
-    adultDescription: "Hides games with adult sexual content or frequent nudity from the Library on this PC. Collection membership stays the same.",
+    adultDescription: "Hides games with adult sexual content or frequent nudity from the Library on this PC. Collection membership stays the same. The crossed-out eye at the top of the game list turns this on at once; only this setting shows them again.",
     noAdultGames: "No matching games in your Library.",
     hideAdultList: "Hide list",
     showAdultList: (n: number): string => n === 1 ? 'Show game' : `Show ${n} games`,
@@ -97,6 +100,7 @@ export const english: typeof portuguese = {
     keyboard: "Picker keyboard",
     coverSize: "Cover size",
     rowArt: "List images",
+    panicButton: "Panic button",
   },
   diagnostics: {
     waitingTip: "Open the Library, a collection, a game page, and the right-click menu to finish the check.",

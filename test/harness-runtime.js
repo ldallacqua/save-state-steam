@@ -1197,6 +1197,58 @@
       m.unmount();
     }
 
+    // 17) botão de pânico no topo da lista de jogos (patch 7): esconde os jogos adultos na hora
+    {
+      const adultish = (o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4);
+      const adultApp = window.appStore.allApps.find(adultish);
+      const plainApp = window.appStore.allApps.find((o) => !(o.content_descriptors || []).length);
+      const navigated = [];
+      const pushed = [];
+      const prevNav = window.MILLENNIUM_API.Navigation;
+      window.MILLENNIUM_API.Navigation = { Navigate: (path) => navigated.push(path) };
+      window.MainWindowBrowserManager = {
+        m_lastLocation: { pathname: '/library/app/' + plainApp.appid },
+        m_history: { push: (path) => pushed.push(path) },
+      };
+      const wentTo = () => [...navigated, ...pushed].join();
+      check('pânico: começa com os jogos adultos à mostra', localStorage.getItem('save-state-steam:hide-adult') !== 'true' && !ov(adultApp.appid).BIsAppBlocked());
+
+      let panic = mount(h(H.PanicButton, {}));
+      const button = () => panic.div.querySelector('.ss-panic');
+      check('pânico: o olho riscado aparece, com nome para leitores de tela',
+        !!button()?.querySelector('svg') && button()?.getAttribute('aria-label') === 'Esconder jogos adultos agora', panic.div.innerHTML.slice(0, 120));
+      button().click();
+      await wait();
+      check('pânico: um clique esconde os jogos adultos e guarda a escolha',
+        ov(adultApp.appid).BIsAppBlocked() === true && localStorage.getItem('save-state-steam:hide-adult') === 'true');
+      check('pânico: fora da página de um jogo adulto, a página fica onde está', wentTo() === '', wentTo());
+      check('pânico: com os jogos escondidos o botão some', !button(), panic.div.innerHTML);
+
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      check('pânico: nas configurações, "Esconder jogos adultos" aparece ligado', adultToggle()?.dataset.toggle === 'true');
+      adultToggle().click();
+      await wait();
+      check('pânico: desligar nas configurações mostra os jogos e traz o botão de volta',
+        !ov(adultApp.appid).BIsAppBlocked() && !!button(), panic.div.innerHTML.slice(0, 80));
+
+      window.MainWindowBrowserManager.m_lastLocation.pathname = '/library/app/' + adultApp.appid;
+      button().click();
+      await wait();
+      check('pânico: na página de um jogo adulto, volta para a Página inicial', wentTo() === '/library/home', wentTo());
+      await openDiag(m.div);
+      const panicDiag = diagOf(m.div, 'Botão de pânico');
+      check('diagnóstico: botão de pânico Ativo', panicDiag?.tone === 'ok', JSON.stringify(panicDiag));
+
+      adultToggle().click(); // mostra de novo para as próximas telas
+      await wait();
+      m.unmount();
+      panic.unmount();
+      window.MILLENNIUM_API.Navigation = prevNav;
+      delete window.MainWindowBrowserManager;
+    }
+
     out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
     document.title = fails === 0 ? 'PASS' : 'FAIL';
     document.getElementById('results').textContent = out.join('\n');

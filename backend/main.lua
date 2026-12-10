@@ -108,6 +108,20 @@ local function get_patches()
                 },
             },
         },
+        -- 7) Botão de pânico no topo da lista de jogos, depois do botão de coleções (a grade).
+        --    Um clique esconde os jogos adultos na hora; mostrar de novo só pelas configurações.
+        --    Original: [jsx("div",{className:HomeBox,...}),jsx("div",{className:CollectionsButton,children:...(Collections,{})})]
+        --    Depois:   [ ... , jsx(PanicButton,{}) ]
+        {
+            find = [=[className:[\w$]+\(\)\.CollectionsButton,children:\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{children:\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{direction:"right",nDelayShowMS:240,toolTipContent:\(0,[\w$]+\.[\w$]+\)\("#GameList_View_Collections"\),children:\(0,[\w$]+\.jsx\)\([\w$]+,\{\}\)\}\)\}\)\}\)\]]=],
+            file = STEAM_UI_FILES,
+            transforms = {
+                {
+                    match   = [=[children:\(0,([\w$]+)\.jsx\)\(([\w$]+),\{\}\)\}\)\}\)\}\)\]]=],
+                    replace = [=[children:(0,\1.jsx)(\2,{})})})}),(0,\1.jsx)((window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.PanicButton||(()=>null),{},"ss-panic")]]=],
+                },
+            },
+        },
     }
 end
 
