@@ -24,7 +24,7 @@ _Preview generated from the test harness with fictional games._
 | Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
 | Move to PLAYING on launch | Optional. Opening a game can move it to `PLAYING`, even if it has no status. Games in `PLAYED` or `COMPLETED` keep their status. Software and tools never get a status. |
 | Automatic pause | Optional. A game in `PLAYING` that you have not opened for the chosen number of days (14 to 90) moves to `ON HOLD`, including games you moved there by hand from `PLAYED`. With move to `PLAYING` on launch, it comes back when you open it again. |
-| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. **Diagnostics** shows which Steam integrations are active in the current session and lets you copy a report. |
+| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. With **Hide when Steam starts**, they are hidden again every time Steam opens, even if you showed them before it closed. **Diagnostics** shows which Steam integrations are active in the current session and lets you copy a report. |
 
 The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `PLAYED`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings.
 

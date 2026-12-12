@@ -353,6 +353,53 @@
       check('com o filtro desligado, a página de um jogo aparece, mas a extensão já pergunta por ele',
         !document.documentElement.hasAttribute('data-ss-adult-page') && asked(140) && leaves === 0);
       stop();
+
+      // ===== "esconder ao abrir a Steam": a primeira página depois de a Steam abrir =====
+      // A cópia do filtro é da sessão anterior, que terminou mostrando; a cópia da opção está ligada.
+      const firstPage = () => {
+        localStorage.setItem('save-state-steam:hide-adult', 'false');
+        localStorage.setItem('save-state-steam:hide-on-start', 'true');
+        let answer;
+        const stopIt = start({ readHide: () => new Promise((r) => (answer = r)), readHideOnStart: async () => true });
+        return { stop: stopIt, answer: (v) => answer(v) };
+      };
+      pageApp = null;
+      leaves = 0;
+      let first = firstPage();
+      await wait(20);
+      check('ao abrir com a opção ligada: a página começa escondendo, antes de a configuração responder',
+        gone($('slide60')) && shown($('slide20')), `${$('slide60').getAttribute('data-ss-adult')}`);
+      first.answer(false);
+      await wait(20);
+      check('se a configuração disser "mostrar", os jogos aparecem', shown($('slide60')));
+      first.stop();
+
+      pageApp = 60;
+      first = firstPage();
+      await wait(20);
+      check('página de um jogo adulto escondendo só pela opção: fica em branco, mas não sai dela',
+        leaves === 0 && document.documentElement.hasAttribute('data-ss-adult-page'));
+      first.answer(true);
+      await wait(20);
+      check('quando a configuração confirma "esconder", sai da página', leaves === 1);
+      first.stop();
+
+      leaves = 0;
+      first = firstPage();
+      await wait(20);
+      first.answer(false);
+      await wait(20);
+      check('se a configuração disser "mostrar", a página do jogo aparece e fica',
+        leaves === 0 && !document.documentElement.hasAttribute('data-ss-adult-page'));
+      first.stop();
+
+      pageApp = null;
+      stop = start({ readHideOnStart: async () => false });
+      await wait(20);
+      check('a cópia da opção acompanha a configuração, para a próxima página',
+        localStorage.getItem('save-state-steam:hide-on-start') === 'false');
+      stop();
+      localStorage.removeItem('save-state-steam:hide-on-start');
       pageApp = null;
       $('store').innerHTML = '';
     } catch (e) {

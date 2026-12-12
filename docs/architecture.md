@@ -70,6 +70,18 @@ The page writes a summary to the plugin configuration (`storeStatus`: how many g
 
 The panic button is a seventh patch in the sidebar header, after Steam's collections button. It turns the same filter on and reads the main window route from `MainWindowBrowserManager`. If the open page is an adult game's, it navigates to the Library home with Millennium's `Navigation`, or with Steam's own history when that is missing. The button renders nothing while the filter is on, when the Library has no adult games, or when the filter could not be installed, so turning the filter off stays in the settings panel and the show shortcut. Because it changes the same setting, it also hides adult games in an open Store page and leaves an adult game's Store page.
 
+## Hide when Steam starts
+
+**Hide when Steam starts** makes every Steam session begin with adult games hidden, even if the last one ended with them shown (for example, after the PC shut down). The Library preference `hide-on-start` is copied to the plugin configuration (`hideOnStart`) at startup and on every change, because the other two parts cannot read the Library preferences.
+
+Three layers act at startup. Millennium does not document an order between the backend, the Library, and Store pages, so each layer works on its own and no surface shows adult games while another is still loading:
+
+- The backend (`backend/main.lua`) does it first thing in `on_load`. Its Lua process starts with Steam, so this normally happens before any page loads. If `hideOnStart` is on, it sets `hideAdult` to `true` and writes the time to `hiddenOnStartAt` for the diagnostics. Errors are logged and leave the other layers in charge.
+- The Library calls `applyHideOnStart` first thing in `definePlugin`, without waiting for collections: it saves `hide-adult` as `true` and writes `hideAdult` too, which covers a Millennium without the Lua configuration API.
+- A Store page keeps a copy of `hideOnStart` in its own storage, read once per page. Its copy of `hideAdult` is from the previous session, so with the option on the page starts hidden until the configuration answers. While it hides only for this reason, an adult game's page goes blank but is left only once the configuration confirms, so a page the user opened with games shown is not taken away.
+
+Turning the option on does not hide anything at once; it applies the next time Steam opens. The diagnostics row is Active when the backend's mark is from this session (at most ten minutes before the Library loaded), Waiting when the option was turned on during this session, and Partial otherwise: the Library still hides at startup, but a Store page could open first.
+
 ## Show shortcut
 
 **Ctrl+Shift+A** shows adult games again, as turning the setting off does. It only shows: the panic button hides, and a key that toggled would reveal the games if pressed in a hurry while they were already hidden. `shared/adult-content.ts` holds the key rule for both sides. The letter follows the key label (`key`), so it works on any Latin layout, and the key position (`code`) on layouts without Latin letters. Ctrl+Alt combinations are left out because they are AltGr on ABNT keyboards.

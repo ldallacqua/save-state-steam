@@ -5,7 +5,7 @@
 // (em vez de um card por item) e detalhes sob demanda.
 import { DialogButton, Dropdown, Field, Toggle } from 'millennium';
 import { FocusEvent, MouseEvent as ReactMouseEvent, useEffect, useState, useSyncExternalStore } from 'react';
-import { getAdultGames, isAdultFilterAvailable, isHidingAdult, setHideAdult } from './adult-filter';
+import { getAdultGames, isAdultFilterAvailable, isHidingAdult, isHidingOnStart, setHideAdult, setHideOnStart } from './adult-filter';
 import {
   AUTO_HOLD_DAYS,
   findAutoHoldStatuses,
@@ -279,6 +279,19 @@ function AdultSection() {
 }
 
 // =====================================================================
+// Esconder ao abrir a Steam: cada sessão começa com os jogos adultos escondidos
+// =====================================================================
+function HideOnStartSection() {
+  const available = isAdultFilterAvailable();
+  const on = isHidingOnStart();
+  return (
+    <Field label={text.hideOnStart} description={available ? text.hideOnStartDescription : text.adultUnavailable}>
+      <Toggle value={on} disabled={!available && !on} onChange={setHideOnStart} />
+    </Field>
+  );
+}
+
+// =====================================================================
 // Diagnóstico: resumo, detalhes sob demanda e o relatório
 // =====================================================================
 function DiagStatus({ tone, children }: { tone: Tone; children: string }) {
@@ -393,6 +406,7 @@ export function SettingsPanel() {
       <CollectionsSection />
       <RowArtSection />
       <AdultSection />
+      <HideOnStartSection />
       <DiagnosticsSection />
     </>
   );

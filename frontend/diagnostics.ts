@@ -3,10 +3,11 @@
 // Os patches do backend só rodam quando a Steam desenha a parte da UI onde eles ficam. Por isso
 // os componentes avisam aqui quando são chamados ("visto") e quando caem num caminho alternativo.
 // Os ganchos de métodos (AddApps, BIsAppBlocked, teclado) já guardam o próprio estado.
-// O filtro da loja roda nas páginas da loja e conta como foi pela configuração do plugin.
+// O filtro da loja roda nas páginas da loja e conta como foi pela configuração do plugin. O backend
+// conta pela mesma configuração quando esconde os jogos ao abrir a Steam.
 import { pluginConfig, subscribePluginConfig } from 'millennium';
 import { STORE_STATUS_CONFIG_KEY, parseStoreStatus, type StoreStatus } from '../shared/adult-content';
-import { getAdultFilterState, isHidingAdult } from './adult-filter';
+import { getAdultFilterState, getHideOnStartInfo, isHidingAdult, isHidingOnStart } from './adult-filter';
 import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
@@ -251,6 +252,23 @@ function adultCheck(): Check {
   return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: text.active } : { id: 'adult', label, tone: 'off', value: common.off };
 }
 
+// ---------- Esconder ao abrir a Steam (backend) ----------
+// O backend grava a hora em que escondeu os jogos. Vale se for desta sessão: entre o backend e o
+// frontend carregarem, a Steam leva segundos, no máximo alguns minutos.
+const START_WINDOW = 10 * 60_000;
+
+function hideOnStartCheck(): Check {
+  const id = 'hideOnStart';
+  const label = labels.hideOnStart;
+  if (!isHidingOnStart()) return { id, label, tone: 'off', value: common.off };
+  const { onAtLoad, loadedAt, backendAt } = getHideOnStartInfo();
+  if (!onAtLoad) return { id, label, tone: 'waiting', value: text.loadingSurface, hint: text.hideOnStartNextTime, note: 'next-start' };
+  if (backendAt === undefined) return { id, label, tone: 'waiting', value: text.loading };
+  if (typeof backendAt === 'number' && backendAt >= loadedAt - START_WINDOW) return { id, label, tone: 'ok', value: text.active };
+  // A Biblioteca escondeu ao carregar, mas a Loja pode ter aberto antes dela.
+  return { id, label, tone: 'warn', value: text.partial, hint: text.hideOnStartPartial, note: 'no-backend' };
+}
+
 // ---------- loja (páginas webkit) ----------
 let store: StoreStatus | null = null;
 let storeReadAt = 0;
@@ -317,6 +335,7 @@ export function getChecks(): Check[] {
     safe('autoHold', autoHoldCheck),
     safe('adult', adultCheck),
     safe('store', storeCheck),
+    safe('hideOnStart', hideOnStartCheck),
     safe('keyboard', keyboardCheck),
   ];
 }

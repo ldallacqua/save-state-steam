@@ -8,6 +8,10 @@
 // - Ligado ou não: vem da configuração do plugin no Millennium, que a Biblioteca grava a cada mudança.
 //   Mostrar de novo: nas configurações da extensão ou por Ctrl+Shift+A, que a página ouve. Aí a página
 //   mostra na hora e grava "mostrar" na configuração, de onde a Biblioteca tira o novo valor.
+//   Com "esconder ao abrir a Steam" ligado, o backend liga o filtro na configuração antes de qualquer
+//   página abrir, e a página começa escondendo até a configuração responder (a cópia guardada aqui
+//   é da sessão anterior). Escondendo só por isso, a página de um jogo adulto fica em branco, mas
+//   só sai dela quando a configuração confirma.
 // - Onde estão os jogos: o HTML antigo da loja (busca, abas do início, DLCs, lista de desejos) marca
 //   cada jogo com data-ds-appid. As vitrines novas, em React, só têm o link /app/<id>, e algumas (a
 //   prévia das abas, faixas animadas) nem isso: só a imagem ou o vídeo do jogo, cujo endereço traz o
@@ -25,6 +29,7 @@
 import { pluginConfig, subscribePluginConfig } from 'millennium';
 import {
   HIDE_ADULT_CONFIG_KEY,
+  HIDE_ON_START_CONFIG_KEY,
   STORE_STATUS_CONFIG_KEY,
   hasAdultDescriptor,
   isAdultHotkey,
@@ -37,6 +42,7 @@ const API = 'https://api.steampowered.com/IStoreBrowseService/GetItems/v1/';
 /** localStorage da loja: respostas guardadas, o último valor do filtro e o último aviso ao diagnóstico. */
 const CACHE_KEY = 'save-state-steam:adult-apps';
 const HIDE_MIRROR_KEY = 'save-state-steam:hide-adult';
+const START_MIRROR_KEY = 'save-state-steam:hide-on-start';
 const STATUS_MIRROR_KEY = 'save-state-steam:store-status';
 const ATTR = 'data-ss-adult';
 const PAGE_ATTR = 'data-ss-adult-page';
@@ -95,6 +101,8 @@ export interface StoreEnv {
   now: () => number;
   country: () => string;
   readHide: () => Promise<unknown>;
+  /** "Esconder ao abrir a Steam", gravado pela Biblioteca. */
+  readHideOnStart: () => Promise<unknown>;
   watchHide: (cb: (value: unknown) => void) => void;
   /** Grava "esconder" na configuração do plugin (o atalho grava false). */
   writeHide: (value: boolean) => Promise<unknown>;
@@ -139,6 +147,7 @@ function defaults(): StoreEnv {
     now: () => Date.now(),
     country: () => storeCountry(document),
     readHide: () => pluginConfig.get(HIDE_ADULT_CONFIG_KEY),
+    readHideOnStart: () => pluginConfig.get(HIDE_ON_START_CONFIG_KEY),
     watchHide: (cb) => {
       subscribePluginConfig((key, value) => {
         if (key === HIDE_ADULT_CONFIG_KEY) cb(value);
@@ -189,6 +198,8 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
   const asking = new Set<number>();
   const cards = new WeakMap<Element, { sig: string; el: Element }>();
   let hide = false;
+  /** Escondendo só por "esconder ao abrir a Steam", sem a configuração confirmar: não sai da página. */
+  let assumed = false;
   let lookup: 'pending' | 'ok' | 'failed' = 'pending';
   let retryAt = 0;
   let inflight = false;
@@ -215,6 +226,9 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
   }
   try {
     hide = env.storage?.getItem(HIDE_MIRROR_KEY) === 'true';
+    // A cópia do filtro é da sessão anterior. Com "esconder ao abrir a Steam" ligado, esta pode ser a
+    // primeira página depois de a Steam abrir: começa escondendo até a configuração responder.
+    if (!hide && env.storage?.getItem(START_MIRROR_KEY) === 'true') hide = assumed = true;
   } catch {
     /* começa desligado até a configuração responder */
   }
@@ -415,7 +429,7 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
       if (!v) want(page);
       if (hide && v?.[0] === 1) {
         blank = true;
-        if (!left) {
+        if (!left && !assumed) {
           left = true;
           try {
             env.leave();
@@ -452,9 +466,11 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
     } catch {
       /* ignora */
     }
-    if (next === hide) return;
+    const wasAssumed = assumed;
+    assumed = false; // o valor agora veio da configuração (ou do atalho)
+    if (next === hide && !wasAssumed) return;
     hide = next;
-    scan();
+    scan(); // confirmado: na página de um jogo adulto, agora sai
   };
   const readHide = () => {
     const gen = hideGen;
@@ -493,6 +509,18 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
     /* sem aviso de mudança: a leitura periódica cobre */
   }
   readHide();
+  // A cópia de "esconder ao abrir a Steam" serve à próxima página: basta ler uma vez por página.
+  try {
+    env.readHideOnStart().then((value) => {
+      try {
+        env.storage?.setItem(START_MIRROR_KEY, String(value === true));
+      } catch {
+        /* ignora */
+      }
+    }, () => {});
+  } catch {
+    /* sem configuração do plugin: fica a cópia anterior */
+  }
 
   // A loja muda a página conforme a rolagem e os carrosséis: o observador roda antes da tela ser pintada.
   const observer = new MutationObserver(scan);

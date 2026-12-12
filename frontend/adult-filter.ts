@@ -15,7 +15,12 @@
 // daqui: o valor também vai para a configuração do plugin no Millennium, que a loja lê. O caminho
 // de volta é o atalho Ctrl+Shift+A apertado na Loja: ela grava "mostrar" ali, e watchSharedHide aplica.
 import { pluginConfig, subscribePluginConfig } from 'millennium';
-import { ADULT_DESCRIPTORS, HIDE_ADULT_CONFIG_KEY } from '../shared/adult-content';
+import {
+  ADULT_DESCRIPTORS,
+  HIDDEN_ON_START_AT_CONFIG_KEY,
+  HIDE_ADULT_CONFIG_KEY,
+  HIDE_ON_START_CONFIG_KEY,
+} from '../shared/adult-content';
 import { notify } from './collections';
 import { findOwner, hookMethod } from './method-hook';
 import { readPreference, writePreference } from './preferences';
@@ -36,6 +41,7 @@ interface AppStore {
 }
 
 let hide = readPreference('hide-adult', false);
+let hideOnStart = readPreference('hide-on-start', false);
 let state: 'pending' | 'ok' | 'failed' = 'pending';
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -288,6 +294,65 @@ export function watchSharedHide() {
       /* Millennium sem configuração de plugin: o atalho na Loja só vale na própria página */
     }
   }, SHARED_POLL);
+}
+
+// ---------- Esconder ao abrir a Steam ----------
+// O backend liga hideAdult na configuração antes de qualquer página abrir (backend/main.lua). Aqui a
+// Biblioteca faz o mesmo ao carregar, sem esperar os jogos: vale mesmo se o backend não conseguir.
+
+export const isHidingOnStart = () => hideOnStart;
+
+/** Para o diagnóstico: a opção estava ligada quando o plugin carregou, e o backend agiu nesta sessão? */
+const startInfo: { onAtLoad: boolean; loadedAt: number; backendAt: number | null | undefined } = {
+  onAtLoad: false,
+  loadedAt: 0,
+  backendAt: undefined, // undefined: ainda lendo · null: sem notícia do backend
+};
+export const getHideOnStartInfo = () => startInfo;
+
+function shareHideOnStart() {
+  try {
+    void pluginConfig.set(HIDE_ON_START_CONFIG_KEY, hideOnStart as unknown as string).catch((e: unknown) => {
+      console.warn('[save-state-steam] o backend não recebeu "esconder ao abrir"', e);
+    });
+  } catch (e) {
+    console.warn('[save-state-steam] o backend não recebeu "esconder ao abrir"', e);
+  }
+}
+
+export function setHideOnStart(v: boolean) {
+  hideOnStart = v;
+  writePreference('hide-on-start', v);
+  shareHideOnStart();
+  notify();
+}
+
+/** Chamado ao carregar o plugin, antes de tudo. Com a opção ligada, a sessão começa escondendo. */
+export function applyHideOnStart() {
+  startInfo.onAtLoad = hideOnStart;
+  startInfo.loadedAt = Date.now();
+  shareHideOnStart(); // a preferência daqui é a que vale para a próxima vez
+  if (hideOnStart) {
+    try {
+      void pluginConfig.get(HIDDEN_ON_START_AT_CONFIG_KEY).then(
+        (at: unknown) => {
+          startInfo.backendAt = typeof at === 'number' ? at : null;
+          notify();
+        },
+        () => {
+          startInfo.backendAt = null;
+        },
+      );
+    } catch {
+      startInfo.backendAt = null;
+    }
+    if (!hide) {
+      hide = true;
+      writePreference('hide-adult', true);
+      console.log('[save-state-steam] jogos adultos escondidos ao abrir a Steam');
+    }
+  }
+  shareHide();
 }
 
 /** Liga o filtro assim que a Steam carregar os jogos (idempotente). */

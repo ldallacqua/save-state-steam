@@ -32,7 +32,7 @@ async function verifyEnglish(browser) {
     await page.locator(settingsReady).waitFor();
     assert.deepEqual(await page.locator('[data-field-label]').allTextContents(), [
       'Exclusive status', 'Move to PLAYING on launch', 'Pause idle games',
-      'Status collections', 'Game list images', 'Hide adult games', 'Diagnostics',
+      'Status collections', 'Game list images', 'Hide adult games', 'Hide when Steam starts', 'Diagnostics',
     ]);
     const played = page.locator('.ss-guide-row[data-status="played"]');
     assert.match(await played.textContent(), /^PLAYED: you played it and have no pending goal/);
@@ -71,6 +71,25 @@ async function verifyEnglish(browser) {
     await page.close();
   }
   console.log('PASS  English settings, picker, context menu, private diagnostics, and fallback');
+}
+
+/** Steam abrindo com "esconder ao abrir a Steam" ligado: com o backend agindo e sem ele. */
+async function verifyStartHidden(browser) {
+  for (const mode of ['start-hidden', 'start-hidden-no-backend']) {
+    const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error));
+    try {
+      await page.goto(harness + '?LANGUAGE=brazilian#' + mode);
+      await page.waitForFunction(() => document.title === 'PASS' || document.title === 'FAIL', null, { timeout: 15000 });
+      const result = await page.locator('#results').textContent();
+      console.log(`[${mode}] ${result}`);
+      if (errors.length) throw new AggregateError(errors, `Unhandled errors in the ${mode} harness`);
+      if (!result?.startsWith('ALL PASS')) process.exitCode = 1;
+    } finally {
+      await page.close();
+    }
+  }
 }
 
 /** Módulo das páginas da loja (webkit): filtro adulto na loja e na lista de desejos. */
@@ -119,6 +138,7 @@ async function main() {
       if (!result?.startsWith('ALL PASS')) process.exitCode = 1;
       await page.close();
       await verifyEnglish(browser);
+      await verifyStartHidden(browser);
       await verifyStore(browser);
     }
   } finally {

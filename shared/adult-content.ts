@@ -30,9 +30,13 @@ export function isAdultHotkey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
 /**
  * Configuração do plugin no Millennium, que os dois lados leem. A Biblioteca grava "esconder
  * adultos" a cada mudança; a loja grava como foi a última página dela com jogos.
+ * hideOnStart: "Esconder ao abrir a Steam", gravado pela Biblioteca. O backend (backend/main.lua) lê
+ * ao carregar, antes de qualquer página, liga hideAdult e grava a hora em hiddenOnStartAt (ms).
  */
 export const HIDE_ADULT_CONFIG_KEY = 'hideAdult';
 export const STORE_STATUS_CONFIG_KEY = 'storeStatus';
+export const HIDE_ON_START_CONFIG_KEY = 'hideOnStart';
+export const HIDDEN_ON_START_AT_CONFIG_KEY = 'hiddenOnStartAt';
 
 /**
  * Como foi a última página da loja com jogos. Sem nomes nem IDs de jogos.

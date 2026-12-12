@@ -142,8 +142,27 @@ local function get_patches()
     }
 end
 
+-- "Esconder ao abrir a Steam" (configurações da extensão): liga o filtro adulto assim que o backend
+-- carrega, junto com a Steam e normalmente antes das páginas, para nem a Loja mostrar um jogo adulto
+-- enquanto a Biblioteca carrega. O frontend grava hideOnStart; a Biblioteca e a Loja leem hideAdult.
+-- hiddenOnStartAt (ms) avisa o diagnóstico que isto rodou nesta sessão. Nada garante a ordem: a
+-- Biblioteca também esconde ao carregar, e a página da Loja começa escondendo pela cópia da opção.
+local function hide_adult_on_start()
+    local ok, err = pcall(function()
+        if millennium.config.get("hideOnStart") ~= true then return end
+        local done, why = millennium.config.set("hideAdult", true)
+        if not done then error(why or "config.set falhou") end
+        millennium.config.set("hiddenOnStartAt", os.time() * 1000)
+        logger:info("Save State for Steam: jogos adultos escondidos ao abrir a Steam")
+    end)
+    if not ok then
+        logger:warn("Save State for Steam: não deu para esconder os jogos adultos ao abrir: " .. tostring(err))
+    end
+end
+
 local function on_load()
     logger:info("Save State for Steam carregado (Millennium " .. millennium.version() .. ")")
+    hide_adult_on_start() -- primeiro, para chegar antes das páginas
     millennium.ready()
 end
 

@@ -1427,6 +1427,34 @@
       panic.unmount();
     }
 
+    // 17c) "Esconder ao abrir a Steam": card próprio, gravado neste PC e na configuração do plugin para o backend
+    {
+      const adultApp = window.appStore.allApps.find((o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4));
+      m = mount(settingsPanel().content);
+      await wait(80);
+      await openDiag(m.div);
+      const startToggle = () => fieldOf(m.div, 'Esconder ao abrir a Steam')?.querySelector('[data-toggle]');
+      const startDiag = () => diagOf(m.div, 'Esconder ao abrir');
+      check('ao abrir a Steam: começa desligado, e o backend recebe "desligado"',
+        startToggle()?.dataset.toggle === 'false' && window.__config.get('hideOnStart') === false && startDiag()?.tone === 'off',
+        JSON.stringify(startDiag()));
+      const blockedBefore = ov(adultApp.appid).BIsAppBlocked();
+      startToggle().click();
+      await wait();
+      check('ao abrir a Steam: ligar grava a escolha neste PC e na configuração do plugin',
+        startToggle()?.dataset.toggle === 'true' && localStorage.getItem('save-state-steam:hide-on-start') === 'true' &&
+        window.__config.get('hideOnStart') === true);
+      check('ao abrir a Steam: ligar não esconde nada agora', ov(adultApp.appid).BIsAppBlocked() === blockedBefore);
+      check('diagnóstico: ligado nesta sessão, avisa que vale na próxima vez que a Steam abrir',
+        startDiag()?.tone === 'waiting' && /próxima vez que a Steam abrir/.test(startDiag()?.hint ?? ''), JSON.stringify(startDiag()));
+      startToggle().click();
+      await wait();
+      check('ao abrir a Steam: desligar grava "desligado" nos dois lugares',
+        startToggle()?.dataset.toggle === 'false' && localStorage.getItem('save-state-steam:hide-on-start') === 'false' &&
+        window.__config.get('hideOnStart') === false && startDiag()?.tone === 'off');
+      m.unmount();
+    }
+
     // 18) loja: as páginas da loja (webkit) contam como foi pela configuração do plugin
     {
       m = mount(settingsPanel().content);
@@ -1596,6 +1624,44 @@
     RD.flushSync(() => root.render(h('div', { className: 'h-context', children: items })));
   }
 
+  // Steam abrindo com "esconder ao abrir a Steam" ligado (modos start-hidden e start-hidden-no-backend).
+  async function runStartTests(mode) {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    await wait(300); // o plugin carrega, lê as coleções e liga o filtro
+    const adultApp = window.appStore.allApps.find((o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4));
+    check('ao abrir: a escolha da sessão anterior ("mostrar") vira "esconder"', localStorage.getItem('save-state-steam:hide-adult') === 'true');
+    check('ao abrir: os jogos adultos começam escondidos na Biblioteca', ov(adultApp.appid).BIsAppBlocked() === true);
+    check('ao abrir: a configuração diz "esconder" para a Loja, mesmo sem o backend', window.__config.get('hideAdult') === true);
+    check('ao abrir: a opção continua ligada para a próxima vez', window.__config.get('hideOnStart') === true);
+
+    const m = mount(settingsPanel().content);
+    await wait(80);
+    await openDiag(m.div);
+    check('o card mostra a opção ligada',
+      fieldOf(m.div, 'Esconder ao abrir a Steam')?.querySelector('[data-toggle]')?.dataset.toggle === 'true');
+    const d = diagOf(m.div, 'Esconder ao abrir');
+    if (mode === 'start-hidden') check('diagnóstico: Ativo quando o backend escondeu nesta sessão', d?.tone === 'ok', JSON.stringify(d));
+    else {
+      check('diagnóstico: Parcial quando o backend não agiu nesta sessão, explicando o risco na Loja',
+        d?.tone === 'warn' && /A Loja pode mostrar jogos adultos/.test(d.hint), JSON.stringify(d));
+    }
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true, key: 'A', code: 'KeyA' });
+    document.body.dispatchEvent(e);
+    await wait();
+    check('durante a sessão, Ctrl+Shift+A mostra os jogos como sempre',
+      e.defaultPrevented && ov(adultApp.appid).BIsAppBlocked() === false && window.__config.get('hideAdult') === false);
+    m.unmount();
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
   // Painel de configurações em quatro estados, dentro de uma imitação do drawer do Millennium (harness.css).
   //   settings-fresh: Steam acabou de abrir (diagnóstico recolhido)
   //   settings: tudo funcionando, com os detalhes e a lista de jogos adultos abertos
@@ -1661,11 +1727,22 @@
     const mode = location.hash.slice(1) || 'test';
     setTimeout(() => {
       if (mode === 'test') runTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else if (mode.startsWith('start-hidden')) runStartTests(mode).catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('settings')) renderSettings(mode);
       else if (mode === 'context') renderContextMenu();
       else renderVisual(mode === 'conflict');
     }, 100);
   };
+  // Steam abrindo com "esconder ao abrir a Steam" ligado, depois de uma sessão que terminou mostrando os jogos.
+  // start-hidden: o backend (backend/main.lua) já ligou o filtro e marcou a hora · no-backend: ele não agiu
+  // (a marca é de três dias atrás).
+  if (location.hash.startsWith('#start-hidden')) {
+    localStorage.setItem('save-state-steam:hide-on-start', 'true');
+    localStorage.setItem('save-state-steam:hide-adult', 'false');
+    pluginConfigStore[window.__PLUGIN_ID] = location.hash === '#start-hidden'
+      ? { hideOnStart: true, hideAdult: true, hiddenOnStartAt: Date.now() - 5000 }
+      : { hideOnStart: true, hideAdult: false, hiddenOnStartAt: Date.now() - 3 * 86_400_000 };
+  }
   if (location.hash === '#test') {
     storageReady = false;
     localStorage.setItem('shelf-status:enforce-exclusive', 'true');
