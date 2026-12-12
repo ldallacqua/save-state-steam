@@ -15,12 +15,16 @@ _Preview generated from the test harness with fictional games._
 | In Steam | What Save State adds |
 | --- | --- |
 | Library sidebar | A colored icon beside each game that has a status. |
+| Library sidebar images | Optional. Each game’s banner or portrait cover replaces its small icon in taller rows, so games are easier to recognize. Custom artwork shows too. |
+| Library sidebar header | A panic button (a crossed-out eye) beside the collections button. One click hides adult games at once and leaves an adult game’s page. It shows only when the Library has adult games and they are visible. To show them again, press **Ctrl+Shift+A** in the Library or the Store, or turn the setting off. |
+| Collection view | A cover size choice (**S**, **M**, **L**) beside **Sort by**. It uses Steam’s own Library display size, which also appears in Steam’s Library settings. |
 | Game details | A status picker next to the Play controls. |
+| Store | With **Hide adult games** on, adult games also leave the Store: the home page, search, recommendations, and your wishlist, which closes the gaps. An adult game's Store page returns to the Store home. The panic button turns this on as well, and **Ctrl+Shift+A** on a Store page shows the games again everywhere. |
 | Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **No status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
 | Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
 | Move to PLAYING on launch | Optional. Opening a game can move it to `PLAYING`, even if it has no status. Games in `PLAYED` or `COMPLETED` keep their status. Software and tools never get a status. |
 | Automatic pause | Optional. A game in `PLAYING` that you have not opened for the chosen number of days (14 to 90) moves to `ON HOLD`, including games you moved there by hand from `PLAYED`. With move to `PLAYING` on launch, it comes back when you open it again. |
-| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. **Diagnostics** shows which Steam integrations are active in the current session and lets you copy a report. |
+| Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. With **Hide when Steam starts**, they are hidden again every time Steam opens, even if you showed them before it closed. **Diagnostics** shows which Steam integrations are active in the current session and lets you copy a report. |
 
 The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `PLAYED`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings.
 
@@ -85,7 +89,9 @@ On Linux, the browser installer accepts `--with-deps` to set up missing system l
 
 ## Data and compatibility
 
-Steam stores and synchronizes game membership. The extension stores its own preferences in the local Steam browser profile and sends no telemetry. The adult filter runs locally. Steam's global search and Downloads can still surface games it hides from the Library.
+Steam stores and synchronizes game membership. The extension stores its own preferences in the local Steam browser profile and sends no telemetry. The adult filter runs locally. Steam's global search and Downloads can still surface games it hides.
+
+Store games are usually not in the Library, so on Store pages the extension asks Steam's own store API for the content descriptors of the games on the page. The request carries only their app IDs and the Store country, and goes only to Steam. Search results already include the descriptors, so they need no request. The answers stay on this PC for 30 days, so hiding is immediate for games you have already seen.
 
 Steam’s Library internals can change between client builds. The extension waits for the collection store to become ready and provides native fallbacks when its hooks are unavailable. See [Architecture](docs/architecture.md) for the integration boundaries and [AGENTS.md](AGENTS.md) for the tool-independent contributor guide.
 

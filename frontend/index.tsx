@@ -1,10 +1,13 @@
 // Save State for Steam — ponto de entrada do frontend (roda no SharedJSContext da Steam).
 import { definePlugin } from 'millennium';
-import { startAdultFilter } from './adult-filter';
+import { applyHideOnStart, startAdultFilter, watchSharedHide } from './adult-filter';
+import { watchStoreStatus } from './diagnostics';
 import { startAutoHold } from './auto-hold';
 import { readUserCollections, start } from './collections';
 import { ContextMenuItems } from './context-menu';
 import { RowBadge, StatusPicker } from './components';
+import { CoverSizePicker, gameRowHeight, gameRowsChanged, rowArt, rowArtClass } from './library-view';
+import { PanicButton } from './panic-button';
 import { SettingsPanel } from './settings';
 
 /**
@@ -12,9 +15,12 @@ import { SettingsPanel } from './settings';
  *   RowBadge     → fim de cada linha da lista de jogos
  *   StatusPicker → barra do botão Jogar, na página do jogo
  *   ContextMenuItems → submenu "Status ▸" no menu do botão direito (troca Adicionar a / Remover de)
+ *   CoverSizePicker  → P/M/G no cabeçalho das coleções, ao lado de "Ordenar por"
+ *   rowArt, rowArtClass, gameRowHeight, gameRowsChanged → banners ou capas no lugar dos ícones da lista de jogos
+ *   PanicButton → olho riscado no topo da lista de jogos: esconde os jogos adultos na hora
  */
 /** @ffi */
-export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems };
+export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems, CoverSizePicker, rowArt, rowArtClass, gameRowHeight, gameRowsChanged, PanicButton };
 
 const Icon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" style={{ marginRight: 5 }} aria-hidden="true">
@@ -25,6 +31,8 @@ const Icon = () => (
 );
 
 export default definePlugin(() => {
+  // "Esconder ao abrir a Steam": antes de tudo, sem esperar as coleções.
+  applyHideOnStart();
   // Liga o status exclusivo, o observador de mudanças, o filtro de jogos adultos e a
   // pausa automática assim que a Steam carregar as coleções.
   const boot = () => {
@@ -34,9 +42,12 @@ export default definePlugin(() => {
     }
     start();
     startAdultFilter();
+    // Depois de startAdultFilter: ao iniciar vale a preferência daqui, que ele acabou de gravar.
+    watchSharedHide();
     startAutoHold();
   };
   boot();
+  watchStoreStatus();
 
   return {
     title: 'Save State for Steam',

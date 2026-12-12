@@ -50,7 +50,39 @@
     onChange: (e) => p.onChange && p.onChange(p.rgOptions.find((o) => String(o.data) === e.target.value)),
     children: p.rgOptions.map((o) => h('option', { key: String(o.data), value: String(o.data), children: o.label })),
   });
-  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown };
+  // Configuração do plugin no Millennium. O compilador põe o nome do plugin na frente de cada chamada.
+  const pluginConfigStore = {};
+  const configWatchers = [];
+  // hideReads: leituras de hideAdult · delay: a resposta chega depois, com o valor do momento da leitura
+  const configTiming = { hideReads: 0, delay: 0 };
+  const pluginConfig = {
+    get: async (plugin, key) => {
+      const value = pluginConfigStore[plugin]?.[key];
+      if (key === 'hideAdult') configTiming.hideReads++;
+      if (configTiming.delay) await new Promise((r) => setTimeout(r, configTiming.delay));
+      return value;
+    },
+    set: async (plugin, key, value) => {
+      (pluginConfigStore[plugin] ||= {})[key] = value;
+      configWatchers.filter((w) => w.plugin === plugin).forEach((w) => w.cb(key, value));
+    },
+  };
+  const subscribePluginConfig = (plugin, cb) => {
+    const w = { plugin, cb };
+    configWatchers.push(w);
+    return () => configWatchers.splice(configWatchers.indexOf(w), 1);
+  };
+  window.__config = {
+    get: (key) => pluginConfigStore[window.__PLUGIN_ID]?.[key],
+    // como a página da loja grava: passa pelo Millennium e avisa quem acompanha
+    set: (key, value) => pluginConfig.set(window.__PLUGIN_ID, key, value),
+    // a loja grava, mas o aviso não atravessa para a Biblioteca
+    setSilently: (key, value) => {
+      (pluginConfigStore[window.__PLUGIN_ID] ||= {})[key] = value;
+    },
+    timing: configTiming,
+  };
+  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown, pluginConfig, subscribePluginConfig };
   window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = {}; // onde o Millennium guarda o painel de configurações
 
   // Versões fictícias para o relatório de diagnóstico (onde o Millennium e a Steam as publicam).
@@ -1071,6 +1103,391 @@
     restoreClipboard();
     m.unmount();
 
+    // 15) tamanho das capas: o seletor grava o library_display_size da Steam (0 auto, 1 P, 2 M, 3 G)
+    {
+      const writes = [];
+      let size = 0;
+      // Como o settingsStore da Steam: [valor, setter]; o valor só volta depois que a Steam grava.
+      window.settingsStore = {
+        GetClientSetting: (name) => name === 'library_display_size'
+          ? [size, (v) => { writes.push(v); setTimeout(() => { size = v; }, 40); return Promise.resolve(); }]
+          : [undefined, () => {}],
+      };
+      const picker = mount(h(H.CoverSizePicker, {}));
+      const options = () => [...picker.div.querySelectorAll('.ss-size-option')];
+      const pressed = () => options().map((b) => b.getAttribute('aria-pressed')).join();
+      const heading = () => picker.div.querySelector('.ss-size-heading')?.textContent;
+      check('capas: P, M e G com nome completo; no automático nenhum fica marcado e o título diz Auto',
+        options().map((b) => b.textContent).join() === 'P,M,G' && options()[2].getAttribute('aria-label') === 'Capas grandes' &&
+        pressed() === 'false,false,false' && picker.div.querySelector('.ss-size')?.dataset.automatic === 'true' &&
+        heading() === 'Capas · Auto',
+        `${options().map((b) => b.textContent).join()} ${pressed()} ${heading()}`);
+      options()[2].click();
+      await wait();
+      check('capas: G grava 3 na Steam e fica marcado antes da resposta', writes.join() === '3' && pressed() === 'false,false,true', `${writes} ${pressed()}`);
+      options()[2].click();
+      await wait();
+      check('capas: clicar no tamanho já escolhido não grava de novo', writes.join() === '3', String(writes));
+      await wait(1200);
+      check('capas: depois da resposta da Steam, G continua marcado e o título perde o Auto',
+        size === 3 && pressed() === 'false,false,true' && heading() === 'Capas', `${pressed()} ${heading()}`);
+      size = 1; // mudado em Configurações → Biblioteca
+      await wait(1200);
+      check('capas: mudança feita nas configurações da Steam aparece no seletor', pressed() === 'true,false,false', pressed());
+      picker.unmount();
+
+      window.settingsStore = {};
+      const missing = mount(h(H.CoverSizePicker, {}));
+      check('capas: Steam sem a configuração, o seletor não aparece', missing.div.innerHTML === '', missing.div.innerHTML);
+      missing.unmount();
+      m = mount(settingsPanel().content);
+      await wait(80);
+      await openDiag(m.div);
+      const sizeDiag = diagOf(m.div, 'Tamanho das capas');
+      check('diagnóstico: Steam sem a configuração deixa o tamanho das capas Indisponível',
+        sizeDiag?.tone === 'error' && sizeDiag.hint.includes('não tem o tamanho das capas'), JSON.stringify(sizeDiag));
+      m.unmount();
+      window.settingsStore = { GetClientSetting: () => [2, () => Promise.resolve()] };
+      mount(h(H.CoverSizePicker, {})).unmount();
+      delete window.settingsStore;
+    }
+
+    // 16) imagens na lista de jogos: altura das linhas (patch 5), aviso de linhas mudadas (patch 8),
+    //     pedido da linha (patch 1), imagem (patch 4)
+    {
+      const recomputed = [];
+      // 'C' = linha de coleção, 'g' = linha de jogo, na ordem da lista
+      const rowsOf = (spec) => [...spec].map((c, i) => ({ bIsCollection: c === 'C', rgStrNames: ['linha ' + i] }));
+      const list = { visibleRows: rowsOf('CggCggg'), m_listRef: { current: null } };
+      // RowHeightMeasure da Steam com o patch 5: coleção 26px, jogo pergunta à extensão
+      const steamRowHeight = ({ index }) => (list.visibleRows[index].bIsCollection ? 26 : H.gameRowHeight(list, 26) ?? 26);
+      // Como o List do react-virtualized: mede cada posição uma vez e guarda até alguém refazer
+      const sizes = [];
+      list.m_listRef.current = {
+        recomputeRowHeights: (i = 0) => {
+          recomputed.push(i);
+          sizes.length = Math.min(sizes.length, i);
+        },
+      };
+      const tops = () => {
+        let y = 0;
+        return list.visibleRows.map((_, i) => {
+          if (sizes[i] === undefined) sizes[i] = steamRowHeight({ index: i });
+          const top = y;
+          y += sizes[i];
+          return top;
+        });
+      };
+      const expectedTops = (game) => {
+        let y = 0;
+        return list.visibleRows.map((row) => {
+          const top = y;
+          y += row.bIsCollection ? 26 : game;
+          return top;
+        });
+      };
+      check('ícones (padrão): linha de jogo com a altura da Steam e sem imagem',
+        H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && localStorage.getItem('save-state-steam:row-art') === null);
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const select = () => fieldOf(m.div, 'Imagens na lista de jogos')?.querySelector('select');
+      const labels = () => [...(select()?.options ?? [])].map((o) => o.textContent).join();
+      const choose = async (value) => {
+        const el = select();
+        el.value = value;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        await wait();
+      };
+      check('painel tem a escolha Ícones, Banners e Capas, em Ícones', labels() === 'Ícones,Banners,Capas' && select()?.value === 'icon', labels());
+      await choose('banner');
+      check('sem o aviso de linhas mudadas (patch 8), a lista fica com a altura e os ícones da Steam',
+        H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && localStorage.getItem('save-state-steam:row-art') === '"banner"',
+        `h=${H.gameRowHeight(list, 26)} art=${H.rowArt()}`);
+      await wait(); // o diagnóstico redesenha num lote, depois das marcações
+      await openDiag(m.div);
+      const noSyncDiag = diagOf(m.div, 'Imagens na lista');
+      check('diagnóstico: sem o aviso de linhas mudadas, imagens Indisponíveis com o motivo',
+        noSyncDiag?.tone === 'error' && noSyncDiag.hint.includes('linhas da lista mudam'), JSON.stringify(noSyncDiag));
+
+      recomputed.length = 0;
+      H.gameRowsChanged(list); // a Steam monta a lista e avisa
+      check('banners: linhas de 40px, a lista refaz as alturas desde o começo e a escolha fica guardada',
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 40 && H.rowArt() === 'banner' && select()?.value === 'banner',
+        `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
+      check('a imagem do banner ganha a classe do plugin', H.rowArtClass('GameIcon', 'banner') === 'GameIcon ss-row-art');
+      await wait();
+      const artDiag = diagOf(m.div, 'Imagens na lista');
+      check('diagnóstico: imagens Ativas quando altura, aviso, linha e imagem funcionaram', artDiag?.tone === 'ok', JSON.stringify(artDiag));
+
+      // Regressão: a mesma quantidade de linhas em outra ordem (ON HOLD aberta, Warframe e Tempest Rising)
+      const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+      check('banners: cada linha começa onde a de cima termina', same(tops(), expectedTops(40)), tops().join());
+      list.visibleRows = rowsOf('CgggCgg');
+      const stale = tops();
+      check('a lista falsa repete o bug: sem refazer, as alturas velhas põem uma linha por cima da outra',
+        !same(stale, expectedTops(40)), stale.join());
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('linhas em outra ordem: refaz as alturas a partir da primeira que mudou de tipo, sem sobreposição',
+        recomputed.join() === '3' && same(tops(), expectedTops(40)), `recompute=${recomputed} tops=${tops()}`);
+      list.visibleRows = rowsOf('CgggCC'); // fecha a segunda coleção, aparece a terceira
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('coleção fechada: refaz a partir da linha que mudou, sem sobreposição',
+        recomputed.join() === '5' && same(tops(), expectedTops(40)), `recompute=${recomputed} tops=${tops()}`);
+      list.visibleRows = rowsOf('CgggCC');
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('mesmos tipos de linha (só nomes ou jogos trocados): nada a refazer', recomputed.length === 0, String(recomputed));
+
+      recomputed.length = 0;
+      await choose('cover');
+      check('capas: linhas de 46px, a linha pede a capa em pé e a lista refaz as alturas',
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 46 && H.rowArt() === 'cover' && same(tops(), expectedTops(46)) &&
+        localStorage.getItem('save-state-steam:row-art') === '"cover"' && select()?.value === 'cover' &&
+        H.rowArtClass('GameIcon', 'cover') === 'GameIcon ss-row-art ss-row-art-cover',
+        `recompute=${recomputed} h=${H.gameRowHeight(list, 26)}`);
+
+      // A regra da Steam fixa o ícone em 20×20 (2 classes); banner e capa usam proporção por padding-top.
+      const steamCss = document.createElement('style');
+      steamCss.textContent = '.x-row .x-icon{height:20px;width:20px;margin-inline-end:5px;border-radius:2px}' +
+        '.x-asset{display:inline-block;position:relative}.x-asset.x-landscape{padding-top:46.7391304348%}' +
+        '.x-asset.x-portrait{padding-top:150%}' +
+        '.x-landscape .x-img,.x-portrait .x-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}';
+      document.head.appendChild(steamCss);
+      const measure = (kind, shape) => {
+        const row = mount(h('div', {
+          className: 'x-row',
+          children: h('div', {
+            style: { display: 'flex', alignItems: 'center', padding: '2px 4px' },
+            children: [
+              h('div', { key: 'a', className: 'x-asset ' + shape + ' ' + H.rowArtClass('x-icon', kind), children: h('img', { className: 'x-img', alt: '' }) }),
+              h('span', { key: 'n', children: 'Nome do jogo' }),
+            ],
+          }),
+        }));
+        const art = row.div.querySelector('.ss-row-art').getBoundingClientRect();
+        const line = row.div.firstChild.getBoundingClientRect();
+        row.unmount();
+        return { w: art.width, h: art.height, line: line.height };
+      };
+      const banner = measure('banner', 'x-landscape');
+      const cover = measure('cover', 'x-portrait');
+      steamCss.remove();
+      check('banner ganha da regra 20×20 da Steam: 77×36, numa linha de 40px', banner.w === 77 && banner.h === 36 && banner.line === 40,
+        `${banner.w}×${banner.h} linha ${banner.line}`);
+      check('capa ganha da regra 20×20 e da proporção da Steam: 28×42, numa linha de 46px', cover.w === 28 && cover.h === 42 && cover.line === 46,
+        `${cover.w}×${cover.h} linha ${cover.line}`);
+
+      recomputed.length = 0;
+      await choose('icon');
+      check('voltar para Ícones devolve a altura da Steam e refaz as alturas',
+        recomputed.join() === '0' && H.gameRowHeight(list, 26) === 26 && H.rowArt() === false && same(tops(), expectedTops(26)) &&
+        diagOf(m.div, 'Imagens na lista')?.tone === 'off', String(recomputed));
+      list.visibleRows = rowsOf('CgCggg');
+      recomputed.length = 0;
+      H.gameRowsChanged(list);
+      check('em Ícones todas as linhas têm 26px, como na Steam: nada a refazer', recomputed.length === 0, String(recomputed));
+      list.m_listRef.current = null; // biblioteca fechada
+      await choose('cover');
+      list.visibleRows = rowsOf('Cg');
+      H.gameRowsChanged(list);
+      await choose('icon');
+      check('lista fechada não quebra a troca nem o aviso e não é refeita', recomputed.length === 0, String(recomputed));
+      m.unmount();
+    }
+
+    // 17) botão de pânico no topo da lista de jogos (patch 7): esconde os jogos adultos na hora
+    {
+      const adultish = (o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4);
+      const adultApp = window.appStore.allApps.find(adultish);
+      const plainApp = window.appStore.allApps.find((o) => !(o.content_descriptors || []).length);
+      const navigated = [];
+      const pushed = [];
+      const prevNav = window.MILLENNIUM_API.Navigation;
+      window.MILLENNIUM_API.Navigation = { Navigate: (path) => navigated.push(path) };
+      window.MainWindowBrowserManager = {
+        m_lastLocation: { pathname: '/library/app/' + plainApp.appid },
+        m_history: { push: (path) => pushed.push(path) },
+      };
+      const wentTo = () => [...navigated, ...pushed].join();
+      check('pânico: começa com os jogos adultos à mostra', localStorage.getItem('save-state-steam:hide-adult') !== 'true' && !ov(adultApp.appid).BIsAppBlocked());
+      check('loja: ao iniciar, a configuração do plugin recebe o filtro desligado', window.__config.get('hideAdult') === false,
+        String(window.__config.get('hideAdult')));
+
+      let panic = mount(h(H.PanicButton, {}));
+      const button = () => panic.div.querySelector('.ss-panic');
+      check('pânico: o olho riscado aparece, com nome para leitores de tela',
+        !!button()?.querySelector('svg') && button()?.getAttribute('aria-label') === 'Esconder jogos adultos agora', panic.div.innerHTML.slice(0, 120));
+      button().click();
+      await wait();
+      check('pânico: um clique esconde os jogos adultos e guarda a escolha',
+        ov(adultApp.appid).BIsAppBlocked() === true && localStorage.getItem('save-state-steam:hide-adult') === 'true');
+      check('pânico: a loja recebe o filtro ligado pela configuração do plugin', window.__config.get('hideAdult') === true);
+      check('pânico: fora da página de um jogo adulto, a página fica onde está', wentTo() === '', wentTo());
+      check('pânico: com os jogos escondidos o botão some', !button(), panic.div.innerHTML);
+
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      check('pânico: nas configurações, "Esconder jogos adultos" aparece ligado', adultToggle()?.dataset.toggle === 'true');
+      adultToggle().click();
+      await wait();
+      check('pânico: desligar nas configurações mostra os jogos, grava a escolha e traz o botão de volta',
+        !ov(adultApp.appid).BIsAppBlocked() && !!button() && localStorage.getItem('save-state-steam:hide-adult') === 'false' &&
+        window.__config.get('hideAdult') === false,
+        panic.div.innerHTML.slice(0, 80));
+
+      window.MainWindowBrowserManager.m_lastLocation.pathname = '/library/app/' + adultApp.appid;
+      button().click();
+      await wait();
+      check('pânico: na página de um jogo adulto, volta para a Página inicial', wentTo() === '/library/home', wentTo());
+      await openDiag(m.div);
+      const panicDiag = diagOf(m.div, 'Botão de pânico');
+      check('diagnóstico: botão de pânico Ativo', panicDiag?.tone === 'ok', JSON.stringify(panicDiag));
+
+      adultToggle().click(); // mostra de novo para as próximas telas
+      await wait();
+      m.unmount();
+      panic.unmount();
+      window.MILLENNIUM_API.Navigation = prevNav;
+      delete window.MainWindowBrowserManager;
+    }
+
+    // 17b) Ctrl+Shift+A mostra os jogos adultos de novo: pela tecla na Biblioteca e pela Loja (configuração do plugin)
+    {
+      const adultApp = window.appStore.allApps.find((o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4));
+      const press = (init = {}) => {
+        const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true, key: 'A', code: 'KeyA', ...init });
+        document.body.dispatchEvent(e);
+        return e;
+      };
+      const hidden = () => ov(adultApp.appid).BIsAppBlocked() === true;
+      const shown = () => !hidden() && localStorage.getItem('save-state-steam:hide-adult') === 'false' && window.__config.get('hideAdult') === false;
+      const panic = mount(h(H.PanicButton, {}));
+      const button = () => panic.div.querySelector('.ss-panic');
+      const hideByPanic = async () => {
+        button().click();
+        await wait();
+      };
+
+      let e = press();
+      await wait();
+      check('atalho: com os jogos à mostra, Ctrl+Shift+A não esconde nada e deixa a tecla passar', shown() && !e.defaultPrevented);
+      await hideByPanic();
+      e = press({ altKey: true }); // AltGr nos teclados ABNT
+      await wait();
+      check('atalho: Ctrl+Alt+Shift+A (AltGr) não mostra', hidden() && !e.defaultPrevented);
+      e = press({ key: 'Q' }); // AZERTY: a tecla na posição do A tem Q escrito
+      await wait();
+      check('atalho: vale a letra escrita na tecla, não a posição', hidden() && !e.defaultPrevented);
+      e = press();
+      await wait();
+      check('atalho: Ctrl+Shift+A mostra os jogos, grava a escolha e avisa a Loja', shown() && e.defaultPrevented);
+      check('atalho: com os jogos à mostra, o botão de pânico volta', !!button());
+      await hideByPanic();
+      e = press({ key: 'Ф' }); // teclado russo: sem letra latina, vale a posição
+      await wait();
+      check('atalho: em teclado sem letras latinas vale a posição da tecla', shown() && e.defaultPrevented);
+
+      await hideByPanic();
+      await window.__config.set('hideAdult', false); // como a página da Loja grava ao apertar o atalho
+      await wait();
+      check('atalho na Loja: a Biblioteca mostra os jogos, grava a escolha e traz o botão de volta', shown() && !!button());
+
+      const until = async (cond, ms = 4500) => {
+        for (const end = Date.now() + ms; !cond() && Date.now() < end; ) await wait(50);
+        return cond();
+      };
+      await hideByPanic();
+      window.__config.setSilently('hideAdult', false);
+      check('atalho na Loja sem o aviso chegar: a Biblioteca relê a configuração e mostra em poucos segundos',
+        await until(shown) && !!button());
+
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      await hideByPanic();
+      const timing = window.__config.timing;
+      timing.delay = 600;
+      const readsBefore = timing.hideReads;
+      await until(() => timing.hideReads > readsBefore); // uma leitura começou e ainda vai trazer "esconder"
+      adultToggle().click(); // enquanto isso, o usuário mostra pelas configurações
+      await wait(800);
+      timing.delay = 0;
+      check('uma leitura antiga da configuração não esconde de novo o que o usuário acabou de mostrar',
+        timing.hideReads > readsBefore && shown(), String(timing.hideReads - readsBefore));
+
+      await openDiag(m.div);
+      const hotkeyDiag = diagOf(m.div, 'Atalho Ctrl+Shift+A');
+      check('diagnóstico: atalho Ativo', hotkeyDiag?.tone === 'ok', JSON.stringify(hotkeyDiag));
+      check('a descrição do filtro ensina o atalho',
+        /aperte Ctrl\+Shift\+A na Biblioteca ou na Loja/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
+      m.unmount();
+      panic.unmount();
+    }
+
+    // 17c) "Esconder ao abrir a Steam": card próprio, gravado neste PC e na configuração do plugin para o backend
+    {
+      const adultApp = window.appStore.allApps.find((o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4));
+      m = mount(settingsPanel().content);
+      await wait(80);
+      await openDiag(m.div);
+      const startToggle = () => fieldOf(m.div, 'Esconder ao abrir a Steam')?.querySelector('[data-toggle]');
+      const startDiag = () => diagOf(m.div, 'Esconder ao abrir');
+      check('ao abrir a Steam: começa desligado, e o backend recebe "desligado"',
+        startToggle()?.dataset.toggle === 'false' && window.__config.get('hideOnStart') === false && startDiag()?.tone === 'off',
+        JSON.stringify(startDiag()));
+      const blockedBefore = ov(adultApp.appid).BIsAppBlocked();
+      startToggle().click();
+      await wait();
+      check('ao abrir a Steam: ligar grava a escolha neste PC e na configuração do plugin',
+        startToggle()?.dataset.toggle === 'true' && localStorage.getItem('save-state-steam:hide-on-start') === 'true' &&
+        window.__config.get('hideOnStart') === true);
+      check('ao abrir a Steam: ligar não esconde nada agora', ov(adultApp.appid).BIsAppBlocked() === blockedBefore);
+      check('diagnóstico: ligado nesta sessão, avisa que vale na próxima vez que a Steam abrir',
+        startDiag()?.tone === 'waiting' && /próxima vez que a Steam abrir/.test(startDiag()?.hint ?? ''), JSON.stringify(startDiag()));
+      startToggle().click();
+      await wait();
+      check('ao abrir a Steam: desligar grava "desligado" nos dois lugares',
+        startToggle()?.dataset.toggle === 'false' && localStorage.getItem('save-state-steam:hide-on-start') === 'false' &&
+        window.__config.get('hideOnStart') === false && startDiag()?.tone === 'off');
+      m.unmount();
+    }
+
+    // 18) loja: as páginas da loja (webkit) contam como foi pela configuração do plugin
+    {
+      m = mount(settingsPanel().content);
+      await wait(80);
+      await openDiag(m.div);
+      const st = () => diagOf(m.div, 'Filtro na Loja');
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      check('loja: Desligado com o filtro desligado', st()?.tone === 'off', JSON.stringify(st()));
+      check('a descrição do filtro fala da Loja e da página de um jogo adulto',
+        /da Biblioteca e da Loja/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? '') &&
+        /tira você da página de um jogo assim/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
+      adultToggle().click();
+      await wait();
+      check('loja: filtro ligado e loja ainda não aberta, Aguardando com a dica',
+        st()?.tone === 'waiting' && st().hint.includes('Abra a Loja'), JSON.stringify(st()));
+      const report = async (status) => {
+        await window.__config.set('storeStatus', status);
+        await wait();
+      };
+      await report({ at: Date.now(), games: 12, lookup: 'ok' });
+      check('loja: Ativo quando a página achou jogos e a loja respondeu', st()?.tone === 'ok', JSON.stringify(st()));
+      await report({ at: Date.now(), games: 12, lookup: 'failed' });
+      check('loja: Parcial quando a loja não respondeu quais jogos são adultos',
+        st()?.tone === 'warn' && st().hint.includes('não respondeu'), JSON.stringify(st()));
+      await report('não é um estado');
+      check('loja: um valor estranho na configuração volta para Aguardando', st()?.tone === 'waiting', JSON.stringify(st()));
+      adultToggle().click();
+      await wait();
+      check('loja: desligar o filtro volta para Desligado e avisa a loja',
+        st()?.tone === 'off' && window.__config.get('hideAdult') === false, JSON.stringify(st()));
+      m.unmount();
+    }
+
     out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
     document.title = fails === 0 ? 'PASS' : 'FAIL';
     document.getElementById('results').textContent = out.join('\n');
@@ -1207,6 +1624,44 @@
     RD.flushSync(() => root.render(h('div', { className: 'h-context', children: items })));
   }
 
+  // Steam abrindo com "esconder ao abrir a Steam" ligado (modos start-hidden e start-hidden-no-backend).
+  async function runStartTests(mode) {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    await wait(300); // o plugin carrega, lê as coleções e liga o filtro
+    const adultApp = window.appStore.allApps.find((o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4));
+    check('ao abrir: a escolha da sessão anterior ("mostrar") vira "esconder"', localStorage.getItem('save-state-steam:hide-adult') === 'true');
+    check('ao abrir: os jogos adultos começam escondidos na Biblioteca', ov(adultApp.appid).BIsAppBlocked() === true);
+    check('ao abrir: a configuração diz "esconder" para a Loja, mesmo sem o backend', window.__config.get('hideAdult') === true);
+    check('ao abrir: a opção continua ligada para a próxima vez', window.__config.get('hideOnStart') === true);
+
+    const m = mount(settingsPanel().content);
+    await wait(80);
+    await openDiag(m.div);
+    check('o card mostra a opção ligada',
+      fieldOf(m.div, 'Esconder ao abrir a Steam')?.querySelector('[data-toggle]')?.dataset.toggle === 'true');
+    const d = diagOf(m.div, 'Esconder ao abrir');
+    if (mode === 'start-hidden') check('diagnóstico: Ativo quando o backend escondeu nesta sessão', d?.tone === 'ok', JSON.stringify(d));
+    else {
+      check('diagnóstico: Parcial quando o backend não agiu nesta sessão, explicando o risco na Loja',
+        d?.tone === 'warn' && /A Loja pode mostrar jogos adultos/.test(d.hint), JSON.stringify(d));
+    }
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true, key: 'A', code: 'KeyA' });
+    document.body.dispatchEvent(e);
+    await wait();
+    check('durante a sessão, Ctrl+Shift+A mostra os jogos como sempre',
+      e.defaultPrevented && ov(adultApp.appid).BIsAppBlocked() === false && window.__config.get('hideAdult') === false);
+    m.unmount();
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
   // Painel de configurações em quatro estados, dentro de uma imitação do drawer do Millennium (harness.css).
   //   settings-fresh: Steam acabou de abrir (diagnóstico recolhido)
   //   settings: tudo funcionando, com os detalhes e a lista de jogos adultos abertos
@@ -1272,11 +1727,22 @@
     const mode = location.hash.slice(1) || 'test';
     setTimeout(() => {
       if (mode === 'test') runTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else if (mode.startsWith('start-hidden')) runStartTests(mode).catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('settings')) renderSettings(mode);
       else if (mode === 'context') renderContextMenu();
       else renderVisual(mode === 'conflict');
     }, 100);
   };
+  // Steam abrindo com "esconder ao abrir a Steam" ligado, depois de uma sessão que terminou mostrando os jogos.
+  // start-hidden: o backend (backend/main.lua) já ligou o filtro e marcou a hora · no-backend: ele não agiu
+  // (a marca é de três dias atrás).
+  if (location.hash.startsWith('#start-hidden')) {
+    localStorage.setItem('save-state-steam:hide-on-start', 'true');
+    localStorage.setItem('save-state-steam:hide-adult', 'false');
+    pluginConfigStore[window.__PLUGIN_ID] = location.hash === '#start-hidden'
+      ? { hideOnStart: true, hideAdult: true, hiddenOnStartAt: Date.now() - 5000 }
+      : { hideOnStart: true, hideAdult: false, hiddenOnStartAt: Date.now() - 3 * 86_400_000 };
+  }
   if (location.hash === '#test') {
     storageReady = false;
     localStorage.setItem('shelf-status:enforce-exclusive', 'true');

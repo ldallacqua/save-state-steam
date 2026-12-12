@@ -20,3 +20,6 @@ padding = 0
 backend_prefix  = "BCK"
 frontend_prefix = "FRT"
 webview_prefix  = "WEB"
+
+[webkit]
+entry = "webkit/index.ts"

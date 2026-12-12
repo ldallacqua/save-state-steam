@@ -3,19 +3,25 @@
 // Os patches do backend só rodam quando a Steam desenha a parte da UI onde eles ficam. Por isso
 // os componentes avisam aqui quando são chamados ("visto") e quando caem num caminho alternativo.
 // Os ganchos de métodos (AddApps, BIsAppBlocked, teclado) já guardam o próprio estado.
-import { getAdultFilterState, isHidingAdult } from './adult-filter';
+// O filtro da loja roda nas páginas da loja e conta como foi pela configuração do plugin. O backend
+// conta pela mesma configuração quando esconde os jogos ao abrir a Steam.
+import { pluginConfig, subscribePluginConfig } from 'millennium';
+import { STORE_STATUS_CONFIG_KEY, parseStoreStatus, type StoreStatus } from '../shared/adult-content';
+import { getAdultFilterState, getHideOnStartInfo, isHidingAdult, isHidingOnStart } from './adult-filter';
 import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
 import { strings } from './localization';
+import { readPreference } from './preferences';
 import { hasSteamKeyboardPause } from './steam-keyboard';
 
 const { common, diagnostics: text, labels } = strings;
 
 // ---------- partes da UI inseridas pelos patches ----------
-export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu';
-/** no-portal: menu do seletor sem portal · menu-parts: peças do menu da Steam não encontradas · render-error: Boundary pegou um erro */
-export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'render-error';
+export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize' | 'panicButton' | 'hotkey';
+/** no-portal: menu do seletor sem portal · menu-parts: peças do menu da Steam não encontradas ·
+ *  no-setting: a Steam não tem library_display_size · render-error: Boundary pegou um erro */
+export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'no-setting' | 'render-error';
 
 interface SurfaceState {
   seen: boolean;
@@ -26,7 +32,15 @@ const surfaces: Record<Surface, SurfaceState> = {
   rowBadge: { seen: false, issue: null },
   statusPicker: { seen: false, issue: null },
   contextMenu: { seen: false, issue: null },
+  coverSize: { seen: false, issue: null },
+  panicButton: { seen: false, issue: null },
+  hotkey: { seen: false, issue: null },
 };
+
+// Imagens na lista: quatro patches precisam funcionar juntos. list = altura das linhas (patch 5),
+// rows = aviso de linhas mudadas (patch 8), row = a linha pede a imagem (patch 1), art = o ícone vira imagem (patch 4).
+export type RowArtPart = 'list' | 'rows' | 'row' | 'art';
+const rowArtSeen: Record<RowArtPart, boolean> = { list: false, rows: false, row: false, art: false };
 
 const listeners = new Set<() => void>();
 let version = 0;
@@ -61,6 +75,13 @@ export function markSeen(surface: Surface, issue: SurfaceIssue | null = null) {
   if (s.seen && s.issue === issue) return;
   s.seen = true;
   s.issue = issue;
+  changed();
+}
+
+/** Chamado a cada linha da lista de jogos: só a primeira vez de cada parte conta. */
+export function markRowArt(part: RowArtPart) {
+  if (rowArtSeen[part]) return;
+  rowArtSeen[part] = true;
   changed();
 }
 
@@ -106,6 +127,11 @@ const SURFACE_ISSUES: Record<Surface, Partial<Record<SurfaceIssue, Pick<Check, '
   contextMenu: {
     'menu-parts': { tone: 'error', value: text.unavailable, hint: text.menuFallback },
   },
+  coverSize: {
+    'no-setting': { tone: 'error', value: text.unavailable, hint: text.coverSizeUnavailable },
+  },
+  panicButton: {},
+  hotkey: {},
 };
 
 function surfaceCheck(id: Surface): Check {
@@ -124,6 +150,21 @@ function surfaceCheck(id: Surface): Check {
   }
   if (s.seen) return { id, label, tone: 'ok', value: text.active };
   return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
+}
+
+function rowArtCheck(): Check {
+  const id = 'rowArt';
+  const label = labels.rowArt;
+  const mode = readPreference<unknown>('row-art', 'icon');
+  if (mode !== 'banner' && mode !== 'cover') return { id, label, tone: 'off', value: common.off };
+  const { list, rows, row, art } = rowArtSeen;
+  if (!list && !row) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
+  // Sem a altura, a linha não pede a imagem: a lista fica como a Steam desenha.
+  if (!list) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowHeightUnavailable, note: 'row-height' };
+  // Sem o aviso, as alturas ficariam velhas ao abrir ou fechar uma coleção: a lista fica com os ícones.
+  if (!rows) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowSyncUnavailable, note: 'row-sync' };
+  if (!row || !art) return { id, label, tone: 'warn', value: text.partial, hint: text.rowArtPartial, note: row ? 'row-art' : 'row' };
+  return { id, label, tone: 'ok', value: text.active, note: mode };
 }
 
 function collectionsCheck(): Check {
@@ -211,6 +252,65 @@ function adultCheck(): Check {
   return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: text.active } : { id: 'adult', label, tone: 'off', value: common.off };
 }
 
+// ---------- Esconder ao abrir a Steam (backend) ----------
+// O backend grava a hora em que escondeu os jogos. Vale se for desta sessão: entre o backend e o
+// frontend carregarem, a Steam leva segundos, no máximo alguns minutos.
+const START_WINDOW = 10 * 60_000;
+
+function hideOnStartCheck(): Check {
+  const id = 'hideOnStart';
+  const label = labels.hideOnStart;
+  if (!isHidingOnStart()) return { id, label, tone: 'off', value: common.off };
+  const { onAtLoad, loadedAt, backendAt } = getHideOnStartInfo();
+  if (!onAtLoad) return { id, label, tone: 'waiting', value: text.loadingSurface, hint: text.hideOnStartNextTime, note: 'next-start' };
+  if (backendAt === undefined) return { id, label, tone: 'waiting', value: text.loading };
+  if (typeof backendAt === 'number' && backendAt >= loadedAt - START_WINDOW) return { id, label, tone: 'ok', value: text.active };
+  // A Biblioteca escondeu ao carregar, mas a Loja pode ter aberto antes dela.
+  return { id, label, tone: 'warn', value: text.partial, hint: text.hideOnStartPartial, note: 'no-backend' };
+}
+
+// ---------- loja (páginas webkit) ----------
+let store: StoreStatus | null = null;
+let storeReadAt = 0;
+
+function takeStoreStatus(value: unknown) {
+  const next = parseStoreStatus(value);
+  if (JSON.stringify(next) === JSON.stringify(store)) return;
+  store = next;
+  changed();
+}
+
+function readStoreStatus() {
+  storeReadAt = Date.now();
+  try {
+    void pluginConfig.get(STORE_STATUS_CONFIG_KEY).then(takeStoreStatus, () => {});
+  } catch {
+    /* Millennium sem configuração de plugin */
+  }
+}
+
+/** Lê como foi a última página da loja com jogos e acompanha as próximas. */
+export function watchStoreStatus() {
+  readStoreStatus();
+  try {
+    subscribePluginConfig((key, value) => {
+      if (key === STORE_STATUS_CONFIG_KEY) takeStoreStatus(value);
+    });
+  } catch {
+    /* sem aviso: o painel relê ao ser aberto */
+  }
+}
+
+function storeCheck(): Check {
+  const id = 'store';
+  const label = labels.store;
+  if (Date.now() - storeReadAt > 5000) readStoreStatus(); // o aviso pode não atravessar da loja
+  if (!isHidingAdult()) return { id, label, tone: 'off', value: common.off };
+  if (!store) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen, hint: text.storeOpen };
+  if (store.lookup === 'failed') return { id, label, tone: 'warn', value: text.partial, hint: text.storeLookupFailed, note: 'lookup-failed' };
+  return { id, label, tone: 'ok', value: text.active, note: `games=${store.games}` };
+}
+
 function keyboardCheck(): Check {
   const label = labels.keyboard;
   if (hasSteamKeyboardPause()) return { id: 'keyboard', label, tone: 'ok', value: text.active };
@@ -228,11 +328,14 @@ export function getChecks(): Check[] {
   };
   return [
     safe('collections', collectionsCheck),
-    ...(['rowBadge', 'statusPicker', 'contextMenu'] as const).map((id) => safe(id, () => surfaceCheck(id))),
+    ...(['rowBadge', 'statusPicker', 'contextMenu', 'coverSize', 'panicButton', 'hotkey'] as const).map((id) => safe(id, () => surfaceCheck(id))),
+    safe('rowArt', rowArtCheck),
     safe('exclusive', exclusiveCheck),
     safe('autoPlay', autoPlayCheck),
     safe('autoHold', autoHoldCheck),
     safe('adult', adultCheck),
+    safe('store', storeCheck),
+    safe('hideOnStart', hideOnStartCheck),
     safe('keyboard', keyboardCheck),
   ];
 }
