@@ -4,7 +4,7 @@
 
 - Added a cover size choice (**S**, **M**, **L**) to the header of each collection, beside **Sort by**. It sets Steam’s own Library display size, so the grid resizes at once and the choice also shows in Steam’s Library settings.
 - Added an optional setting to show each game’s banner or portrait cover in place of its icon in the Library sidebar, in taller rows. Custom artwork set in Steam shows too.
-- Extended **Hide adult games** to the Store wishlist. Adult games disappear from the list and the remaining games close the gap. The panic button turns it on there too. To tell which wishlist games are adult, the extension asks Steam's store API for the content descriptors of the games on screen and keeps the answers on this PC for 30 days.
+- Extended **Hide adult games** to the Store: the home page, search, recommendations, bundles, and the wishlist, where the remaining games close the gap. An adult game's Store page returns to the Store home. The panic button turns it on there too. To tell which games are adult, the extension reads the content descriptors in search results and asks Steam's store API for the other games on the page, and keeps the answers on this PC for 30 days.
 - Added a panic button (a crossed-out eye) at the top of the Library sidebar, beside the collections button. One click turns on **Hide adult games** and leaves an adult game’s page if one is open. The button disappears while adult games are hidden; only the extension settings show them again.
 - Added an English interface alongside Brazilian Portuguese. The extension follows the Steam client language and falls back to English.
 - Added an optional automatic pause. A game in `PLAYING` that has not been opened for the chosen number of days moves to `ON HOLD`.

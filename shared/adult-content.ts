@@ -15,31 +15,28 @@ export function hasAdultDescriptor(ids: unknown): boolean {
 
 /**
  * Configuração do plugin no Millennium, que os dois lados leem. A Biblioteca grava "esconder
- * adultos" a cada mudança; a loja grava como foi a última vez que abriu a lista de desejos.
+ * adultos" a cada mudança; a loja grava como foi a última página dela com jogos.
  */
 export const HIDE_ADULT_CONFIG_KEY = 'hideAdult';
-export const WISHLIST_STATUS_CONFIG_KEY = 'wishlistStatus';
+export const STORE_STATUS_CONFIG_KEY = 'storeStatus';
 
 /**
- * Como foi a última lista de desejos aberta. Sem nomes nem IDs de jogos.
- * rows: jogos na tela · lookup: a loja respondeu quais são adultos · structure: 'missing' quando a
- * página tem links de jogos mas a extensão não achou as linhas (a Steam mudou a página).
+ * Como foi a última página da loja com jogos. Sem nomes nem IDs de jogos.
+ * games: jogos diferentes na página · lookup: a loja respondeu quais são adultos.
  */
-export interface WishlistStatus {
+export interface StoreStatus {
   at: number;
-  rows: number;
+  games: number;
   lookup: 'ok' | 'failed';
-  structure: 'ok' | 'missing';
 }
 
-export function parseWishlistStatus(value: unknown): WishlistStatus | null {
+export function parseStoreStatus(value: unknown): StoreStatus | null {
   const v = typeof value === 'string' ? safeJson(value) : value;
   if (!v || typeof v !== 'object') return null;
-  const { at, rows, lookup, structure } = v as Record<string, unknown>;
-  if (typeof at !== 'number' || typeof rows !== 'number') return null;
+  const { at, games, lookup } = v as Record<string, unknown>;
+  if (typeof at !== 'number' || typeof games !== 'number') return null;
   if (lookup !== 'ok' && lookup !== 'failed') return null;
-  if (structure !== 'ok' && structure !== 'missing') return null;
-  return { at, rows, lookup, structure };
+  return { at, games, lookup };
 }
 
 function safeJson(text: string): unknown {

@@ -1300,7 +1300,7 @@
       };
       const wentTo = () => [...navigated, ...pushed].join();
       check('pânico: começa com os jogos adultos à mostra', localStorage.getItem('save-state-steam:hide-adult') !== 'true' && !ov(adultApp.appid).BIsAppBlocked());
-      check('lista de desejos: ao iniciar, a configuração do plugin recebe o filtro desligado', window.__config.get('hideAdult') === false,
+      check('loja: ao iniciar, a configuração do plugin recebe o filtro desligado', window.__config.get('hideAdult') === false,
         String(window.__config.get('hideAdult')));
 
       let panic = mount(h(H.PanicButton, {}));
@@ -1311,7 +1311,7 @@
       await wait();
       check('pânico: um clique esconde os jogos adultos e guarda a escolha',
         ov(adultApp.appid).BIsAppBlocked() === true && localStorage.getItem('save-state-steam:hide-adult') === 'true');
-      check('pânico: a lista de desejos recebe o filtro ligado pela configuração do plugin', window.__config.get('hideAdult') === true);
+      check('pânico: a loja recebe o filtro ligado pela configuração do plugin', window.__config.get('hideAdult') === true);
       check('pânico: fora da página de um jogo adulto, a página fica onde está', wentTo() === '', wentTo());
       check('pânico: com os jogos escondidos o botão some', !button(), panic.div.innerHTML);
 
@@ -1342,38 +1342,36 @@
       delete window.MainWindowBrowserManager;
     }
 
-    // 18) lista de desejos: a página da loja (webkit) conta como foi pela configuração do plugin
+    // 18) loja: as páginas da loja (webkit) contam como foi pela configuração do plugin
     {
       m = mount(settingsPanel().content);
       await wait(80);
       await openDiag(m.div);
-      const wl = () => diagOf(m.div, 'Lista de desejos');
+      const st = () => diagOf(m.div, 'Filtro na Loja');
       const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
-      check('lista de desejos: Desligado com o filtro desligado', wl()?.tone === 'off', JSON.stringify(wl()));
-      check('a descrição do filtro fala da lista de desejos',
-        /da Biblioteca e da lista de desejos/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
+      check('loja: Desligado com o filtro desligado', st()?.tone === 'off', JSON.stringify(st()));
+      check('a descrição do filtro fala da Loja e da página de um jogo adulto',
+        /da Biblioteca e da Loja/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? '') &&
+        /tira você da página de um jogo assim/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
       adultToggle().click();
       await wait();
-      check('lista de desejos: filtro ligado e lista ainda não aberta, Aguardando com a dica',
-        wl()?.tone === 'waiting' && wl().hint.includes('Abra a lista de desejos'), JSON.stringify(wl()));
+      check('loja: filtro ligado e loja ainda não aberta, Aguardando com a dica',
+        st()?.tone === 'waiting' && st().hint.includes('Abra a Loja'), JSON.stringify(st()));
       const report = async (status) => {
-        await window.__config.set('wishlistStatus', status);
+        await window.__config.set('storeStatus', status);
         await wait();
       };
-      await report({ at: Date.now(), rows: 12, lookup: 'ok', structure: 'ok' });
-      check('lista de desejos: Ativo quando a página achou os jogos e a loja respondeu', wl()?.tone === 'ok', JSON.stringify(wl()));
-      await report({ at: Date.now(), rows: 12, lookup: 'failed', structure: 'ok' });
-      check('lista de desejos: Parcial quando a loja não respondeu quais jogos são adultos',
-        wl()?.tone === 'warn' && wl().hint.includes('não respondeu'), JSON.stringify(wl()));
-      await report({ at: Date.now(), rows: 0, lookup: 'ok', structure: 'missing' });
-      check('lista de desejos: Indisponível quando a página mudou e os jogos não foram achados',
-        wl()?.tone === 'error' && wl().hint.includes('mudou'), JSON.stringify(wl()));
+      await report({ at: Date.now(), games: 12, lookup: 'ok' });
+      check('loja: Ativo quando a página achou jogos e a loja respondeu', st()?.tone === 'ok', JSON.stringify(st()));
+      await report({ at: Date.now(), games: 12, lookup: 'failed' });
+      check('loja: Parcial quando a loja não respondeu quais jogos são adultos',
+        st()?.tone === 'warn' && st().hint.includes('não respondeu'), JSON.stringify(st()));
       await report('não é um estado');
-      check('lista de desejos: um valor estranho na configuração volta para Aguardando', wl()?.tone === 'waiting', JSON.stringify(wl()));
+      check('loja: um valor estranho na configuração volta para Aguardando', st()?.tone === 'waiting', JSON.stringify(st()));
       adultToggle().click();
       await wait();
-      check('lista de desejos: desligar o filtro volta para Desligado e avisa a loja',
-        wl()?.tone === 'off' && window.__config.get('hideAdult') === false, JSON.stringify(wl()));
+      check('loja: desligar o filtro volta para Desligado e avisa a loja',
+        st()?.tone === 'off' && window.__config.get('hideAdult') === false, JSON.stringify(st()));
       m.unmount();
     }
 

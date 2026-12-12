@@ -1,5 +1,8 @@
 // Runtime do harness da loja (webkit). Roda ANTES do bundle: simula o Millennium da página e monta uma
-// lista de desejos no formato da loja (lista virtual com linhas [data-index] e o jogo em data-ds-appid).
+// loja de mentira com as estruturas da Steam: a lista de desejos (lista virtual com linhas [data-index]
+// e o jogo em data-ds-appid), a busca (data-ds-appid com os descritores em data-ds-descids), vitrines em
+// React (só o link /app/<id> dentro de um carrossel), a prévia das abas e uma faixa animada (só a imagem
+// ou o vídeo do jogo, sem link), pacotes com vários jogos e links soltos no texto.
 (function () {
   // ---------- Millennium: configuração do plugin, com o nome do plugin na frente de cada chamada ----------
   const store = {};
@@ -35,6 +38,8 @@
     70: { BR: [3, 4], US: [3, 4] }, // adulto (aparece rolando)
     80: { BR: [2], US: [2] }, // violência: não conta
     90: { BR: [3], US: [3] }, // adulto, mas a loja vai falhar
+    130: { BR: [], US: [] }, // página de um jogo ainda sem resposta
+    140: { BR: [], US: [] }, // página de um jogo com o filtro desligado
   };
   const api = { calls: [], hold: null, fail: false };
   window.fetch = async (url) => {
@@ -50,6 +55,7 @@
     });
     return { ok: true, status: 200, json: async () => ({ response: { store_items } }) };
   };
+  const asked = (id) => api.calls.some((c) => c.ids.includes(id));
 
   // ---------- lista de desejos: total virtual, bloco deslocado e linhas medidas ----------
   const ROW = 160;
@@ -68,6 +74,42 @@
   const rowFor = (appid) => inner.querySelector(`[data-ds-appid="${appid}"]`)?.closest('[data-index]');
   const top = (el) => Math.round(el.getBoundingClientRect().top - inner.getBoundingClientRect().top);
 
+  // ---------- resto da loja ----------
+  const app = (id) => `https://store.steampowered.com/app/${id}/jogo/?snr=1_4_4__100`;
+  const capsule = (slideId, appid) =>
+    `<div class="carousel__slide" id="${slideId}" style="width:200px;flex:none"><div class="carousel__inner-slide"><div class="Panel Focusable">` +
+    `<div class="ImpressionTrackedElement"><div><a href="${app(appid)}"><img alt="" width="180" height="80"><div>Jogo ${appid}</div></a></div>` +
+    `<div class="price">-50% R$ 10,00</div></div></div></div></div>`;
+  // Endereços das imagens e vídeos da Steam, num host que não existe para o teste não sair à rede.
+  const art = (id, file = 'capsule.jpg') => `https://cdn.invalid/store_item_assets/steam/apps/${id}/${file}`;
+  const trailer = (id) => `https://video.invalid/store_trailers/${id}/1125099875/abc/movie480.webm`;
+  const marquee = (id) =>
+    `<div id="m${id}" style="display:inline-block;width:120px;height:60px;background-image:url(${art(id, 'header.jpg')})">` +
+    `<div><img alt="Jogo ${id}" src="${art(id)}" width="40" height="20"></div><div>Jogo ${id}</div></div>`;
+  const LONG = 'Um texto comprido sobre outra coisa, com bastante conteúdo para não ser a capa de um jogo. '.repeat(6);
+  const STORE_HTML =
+    `<div id="search">` +
+    `<a class="search_result_row" id="search110" href="${app(110)}" data-ds-appid="110" data-ds-descids="[3,5]" style="display:block;height:40px">jogo 110</a>` +
+    `<a class="search_result_row" id="search120" href="${app(120)}" data-ds-appid="120" data-ds-descids="[2]" style="display:block;height:40px">jogo 120</a></div>` +
+    `<div class="carousel__slider-tray" style="display:flex">${capsule('slide60', 60)}${capsule('slide20', 20)}</div>` +
+    `<div id="bundles">` +
+    `<a class="tab_item" id="bundleAdult" data-ds-appid="20,70" data-ds-bundleid="5" href="https://store.steampowered.com/bundle/5/" style="display:block;height:30px">pacote</a>` +
+    `<a class="tab_item" id="bundleOk" data-ds-appid="20,50" data-ds-bundleid="6" href="https://store.steampowered.com/bundle/6/" style="display:block;height:30px">pacote</a></div>` +
+    `<div id="article"><p id="para">Veja também <a id="textLink" href="${app(10)}">jogo 10</a> e outros.</p><p>${LONG}</p></div>` +
+    `<div id="article2"><p>${LONG}</p><a id="mediaLink" href="${app(30)}"><img alt="" width="100" height="40"></a></div>` +
+    `<div id="tabs"><div id="tabRows"><a class="tab_item" data-ds-appid="20" href="${app(20)}" style="display:block;height:30px">jogo 20</a></div>` +
+    `<div id="previewWrap"><div class="tab_preview focus" id="preview" style="height:120px"><h2>Jogo 60</h2><span>Ação, Simulação</span>` +
+    `<video class="tab_preview_video"><source id="previewVideo" src="${trailer(60)}"></video>` +
+    `<div class="screenshot" id="previewShot" style="height:40px;background-image:url(${art(60, 'ss_1.jpg')})"></div></div></div></div>` +
+    `<div id="marquee" style="overflow:hidden;white-space:nowrap">${marquee(60)}${marquee(20)}</div>` +
+    // miniaturas de trailers: o número em /steam/apps/ é do vídeo, não de um jogo (aqui, o mesmo de um jogo adulto)
+    `<div id="gallery"><div id="movie1"><img alt="" src="${art(10, 'movie.184x123.jpg')}" width="40" height="20"></div>` +
+    `<div id="movie2"><img alt="" src="${art(10, 'd3648c90317ee936369fd886a02a0f54c0a86395/movie_232x130.jpg')}" width="40" height="20"></div>` +
+    `<div id="movie3" style="height:20px;background-image:url(${art(150, 'movie.184x123.jpg')})"></div></div>`;
+  const $ = (id) => document.getElementById(id);
+  const shown = (el) => !!el && !el.hasAttribute('data-ss-adult') && el.offsetHeight > 0;
+  const gone = (el) => !!el && el.getAttribute('data-ss-adult') === 'self' && el.offsetHeight === 0;
+
   const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   const out = [];
   let fails = 0;
@@ -78,26 +120,21 @@
 
   window.__webkitTests = async function () {
     const plugin = window.PLUGIN_LIST?.[window.__PLUGIN_ID];
-    const start = (overrides = {}) => plugin.startWishlistFilter({ isWishlist: () => onWishlist, country: () => 'BR', ...overrides });
-    let onWishlist = false;
+    let pageApp = null;
+    let leaves = 0;
+    const start = (overrides = {}) =>
+      plugin.startStoreFilter({ pageApp: () => pageApp, leave: () => leaves++, country: () => 'BR', ...overrides });
     try {
-      check('o bundle da loja expõe o filtro da lista de desejos', typeof plugin?.startWishlistFilter === 'function');
+      check('o bundle da loja expõe o filtro da loja', typeof plugin?.startStoreFilter === 'function');
       check('país da loja vem do cookie steamCountry; sem ele, EUA',
         plugin.storeCountry({ cookie: 'a=1; steamCountry=BR%7Cabc123' }) === 'BR' && plugin.storeCountry({ cookie: 'a=1' }) === 'US' &&
         plugin.storeCountry({ cookie: 'steamCountry=xx%7C1' }) === 'US');
 
+      // ===== lista de desejos =====
       [10, 20, 30, 40, 50, 60].forEach((appid, i) => row(i, appid));
       await config.set('hideAdult', false);
 
-      // fora da lista de desejos: nada acontece
       let stop = start();
-      await wait(200);
-      check('fora da lista de desejos não pergunta nada à loja nem mexe nas linhas',
-        api.calls.length === 0 && !document.querySelector('[data-ss-adult]'), JSON.stringify(api.calls));
-      stop();
-
-      onWishlist = true;
-      stop = start();
       await wait(200);
       check('com o filtro desligado, pergunta à loja os jogos da tela num lote, no país da conta',
         api.calls[0]?.country === 'BR' && api.calls[0].ids.join() === '10,20,30,40,50,60', JSON.stringify(api.calls));
@@ -108,9 +145,9 @@
       check('as respostas ficam guardadas neste PC: adulto 1, o resto 0',
         cached[10]?.[0] === 1 && cached[30]?.[0] === 1 && cached[60]?.[0] === 1 && cached[20]?.[0] === 0 && cached[40]?.[0] === 0 && cached[50]?.[0] === 0,
         JSON.stringify(cached));
-      check('diagnóstico recebe a lista vista: 6 jogos, loja respondeu, página reconhecida',
-        JSON.stringify({ ...config.get('wishlistStatus'), at: 0 }) === JSON.stringify({ at: 0, rows: 6, lookup: 'ok', structure: 'ok' }),
-        JSON.stringify(config.get('wishlistStatus')));
+      check('diagnóstico recebe a página vista: 6 jogos e a loja respondeu',
+        JSON.stringify({ ...config.get('storeStatus'), at: 0 }) === JSON.stringify({ at: 0, games: 6, lookup: 'ok' }),
+        JSON.stringify(config.get('storeStatus')));
 
       const topOf20 = top(rowFor(20));
       await config.set('hideAdult', true); // a Biblioteca liga o filtro (botão de pânico)
@@ -158,7 +195,7 @@
       await wait(200);
       check('loja fora do ar: o jogo sem resposta aparece, a lista não fica em branco',
         !r90.hasAttribute('data-ss-adult') && r90.offsetHeight === ROW, String(r90.getAttribute('data-ss-adult')));
-      check('diagnóstico recebe a falha da loja', config.get('wishlistStatus')?.lookup === 'failed', JSON.stringify(config.get('wishlistStatus')));
+      check('diagnóstico recebe a falha da loja', config.get('storeStatus')?.lookup === 'failed', JSON.stringify(config.get('storeStatus')));
       row(9, 91);
       await wait(200);
       check('depois de uma falha, espera antes de perguntar de novo', api.calls.length === callsBefore + 1, `${api.calls.length - callsBefore} chamadas`);
@@ -177,6 +214,7 @@
         [10, 30, 60, 70].map((a) => rowFor(a).getAttribute('data-ss-adult')).join());
       await wait(200);
       check('página nova: não pergunta de novo o que já está guardado', api.calls.length === callsAtReload, `${api.calls.length - callsAtReload} chamadas`);
+      check('diagnóstico fica sabendo que a loja voltou a responder', config.get('storeStatus')?.lookup === 'ok', JSON.stringify(config.get('storeStatus')));
       stop();
 
       // a configuração desliga o filtro (só pelas configurações da extensão)
@@ -187,24 +225,94 @@
         !document.querySelector('[data-ss-adult]') && rows().every((r) => r.offsetHeight === ROW));
       await config.set('hideAdult', true);
       check('ligado de novo, os adultos somem', rowFor(10).getAttribute('data-ss-adult') === 'row');
-      onWishlist = false;
-      inner.appendChild(document.createElement('div')); // a loja troca de página sem recarregar
+      stop();
+      inner.innerHTML = '';
+
+      // ===== resto da loja: busca, vitrines em React, pacotes e links no texto =====
+      const statusBefore = JSON.stringify(config.get('storeStatus'));
+      const callsAtStore = api.calls.length;
+      $('store').innerHTML = STORE_HTML;
+      stop = start();
+      await wait(50);
+      check('busca: o jogo com descritores adultos no HTML some, o outro fica', gone($('search110')) && shown($('search120')),
+        `${$('search110').getAttribute('data-ss-adult')} ${$('search120').getAttribute('data-ss-adult')}`);
+      check('busca: os descritores do HTML bastam, sem perguntar à loja', !asked(110) && !asked(120) && api.calls.length === callsAtStore,
+        JSON.stringify(api.calls.slice(callsAtStore)));
+      check('vitrine em React: some a capa inteira do jogo adulto, com título e preço, e só ela',
+        gone($('slide60')) && shown($('slide20')),
+        `${$('slide60').getAttribute('data-ss-adult')} ${$('slide20').getAttribute('data-ss-adult')}`);
+      check('pacote com um jogo adulto some; pacote sem nenhum fica', gone($('bundleAdult')) && shown($('bundleOk')));
+      check('link só de texto para um jogo adulto: some o link, o parágrafo fica',
+        gone($('textLink')) && shown($('para')) && $('para').textContent.includes('Veja também'));
+      check('imagem de um jogo adulto num bloco de texto: some a imagem, o texto fica', gone($('mediaLink')) && shown($('article2')));
+      check('prévia das abas mostrando um jogo adulto, só com vídeo e imagens: some inteira, as abas ficam',
+        $('preview').offsetHeight === 0 && !!$('tabs').querySelector('[data-ss-adult="self"]') && shown($('tabRows')),
+        String($('tabs').querySelector('[data-ss-adult]')?.id));
+      check('faixa animada sem links: some o jogo adulto, pela imagem, com o nome; o outro fica', gone($('m60')) && shown($('m20')),
+        `${$('m60').getAttribute('data-ss-adult')} ${$('m20').getAttribute('data-ss-adult')}`);
+      check('miniatura de trailer não conta como jogo, mesmo com o número de um jogo adulto',
+        shown($('movie1')) && shown($('movie2')) && shown($('movie3')) && !asked(150));
+      $('previewVideo').setAttribute('src', trailer(20)); // o mouse passa para um jogo comum: a Steam troca o vídeo e as imagens
+      $('previewShot').style.backgroundImage = `url(${art(20, 'ss_1.jpg')})`;
       await wait(5);
-      check('saindo da lista de desejos, as marcas saem das linhas', !document.querySelector('[data-ss-adult]'));
+      check('a prévia volta quando passa a mostrar um jogo comum', $('preview').offsetHeight > 0 && !$('tabs').querySelector('[data-ss-adult]'));
+      check('a próxima página com a mesma notícia não grava o diagnóstico de novo', JSON.stringify(config.get('storeStatus')) === statusBefore,
+        JSON.stringify(config.get('storeStatus')));
+
+      // o React troca o jogo de uma capa sem recriá-la
+      const link20 = $('slide20').querySelector('a');
+      link20.setAttribute('href', app(10));
+      await wait(5);
+      check('capa reaproveitada para um jogo adulto some', gone($('slide20')));
+      link20.setAttribute('href', app(20));
+      await wait(5);
+      check('e volta quando mostra outro jogo de novo', shown($('slide20')));
+      stop();
+      const learned = JSON.parse(localStorage.getItem('save-state-steam:adult-apps') || '{}');
+      check('os descritores da busca ficam guardados como as respostas da loja', learned[110]?.[0] === 1 && learned[120]?.[0] === 0, JSON.stringify(learned));
+
+      // ===== página de um jogo =====
+      pageApp = 20;
+      stop = start();
+      await wait(20);
+      check('página de um jogo comum: fica, e a capa dele na página não some', leaves === 0 && !document.documentElement.hasAttribute('data-ss-adult-page') && shown($('slide20')));
       stop();
 
-      // página da lista sem as linhas conhecidas: avisa que a Steam mudou a página
-      onWishlist = true;
-      inner.innerHTML = '<div><a href="https://store.steampowered.com/app/10/jogo/">jogo</a></div>';
-      await config.set('wishlistStatus', null);
-      let now = 0;
-      stop = start({ now: () => now });
-      now = 16_000;
-      inner.appendChild(document.createElement('span'));
-      await wait(10);
-      check('links de jogos sem as linhas conhecidas: diagnóstico fica sabendo que a página mudou',
-        config.get('wishlistStatus')?.structure === 'missing', JSON.stringify(config.get('wishlistStatus')));
+      pageApp = 60;
+      stop = start();
+      await wait(20);
+      $('store').appendChild(document.createElement('span'));
+      await wait(20);
+      check('página de um jogo adulto: fica em branco e volta para o início da loja, uma vez só',
+        leaves === 1 && document.documentElement.hasAttribute('data-ss-adult-page') && getComputedStyle(document.body).visibility === 'hidden',
+        `${leaves} saídas`);
       stop();
+      check('ao desligar o módulo, a página volta a aparecer', !document.documentElement.hasAttribute('data-ss-adult-page'));
+
+      leaves = 0;
+      pageApp = 130;
+      api.hold = new Promise((r) => (release = r));
+      stop = start();
+      await wait(20);
+      check('página de um jogo ainda sem resposta, com o filtro ligado: em branco enquanto a loja responde',
+        document.documentElement.hasAttribute('data-ss-adult-page') && getComputedStyle(document.body).visibility === 'hidden');
+      await wait(100);
+      release();
+      api.hold = null;
+      await wait(60);
+      check('a loja responde que não é adulto: a página aparece e fica',
+        asked(130) && leaves === 0 && !document.documentElement.hasAttribute('data-ss-adult-page') && getComputedStyle(document.body).visibility === 'visible');
+      stop();
+
+      await config.set('hideAdult', false);
+      pageApp = 140;
+      stop = start();
+      await wait(200);
+      check('com o filtro desligado, a página de um jogo aparece, mas a extensão já pergunta por ele',
+        !document.documentElement.hasAttribute('data-ss-adult-page') && asked(140) && leaves === 0);
+      stop();
+      pageApp = null;
+      $('store').innerHTML = '';
     } catch (e) {
       fails++;
       out.push('ERRO  ' + (e && e.stack || e));

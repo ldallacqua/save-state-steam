@@ -19,7 +19,7 @@ _Preview generated from the test harness with fictional games._
 | Library sidebar header | A panic button (a crossed-out eye) beside the collections button. One click hides adult games at once and leaves an adult game’s page. It shows only when the Library has adult games and they are visible; the extension settings show them again. |
 | Collection view | A cover size choice (**S**, **M**, **L**) beside **Sort by**. It uses Steam’s own Library display size, which also appears in Steam’s Library settings. |
 | Game details | A status picker next to the Play controls. |
-| Store wishlist | With **Hide adult games** on, adult games leave your wishlist too, and the list closes the gaps. The panic button turns this on as well. |
+| Store | With **Hide adult games** on, adult games also leave the Store: the home page, search, recommendations, and your wishlist, which closes the gaps. An adult game's Store page returns to the Store home. The panic button turns this on as well. |
 | Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **No status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
 | Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
 | Move to PLAYING on launch | Optional. Opening a game can move it to `PLAYING`, even if it has no status. Games in `PLAYED` or `COMPLETED` keep their status. Software and tools never get a status. |
@@ -89,9 +89,9 @@ On Linux, the browser installer accepts `--with-deps` to set up missing system l
 
 ## Data and compatibility
 
-Steam stores and synchronizes game membership. The extension stores its own preferences in the local Steam browser profile and sends no telemetry. The adult filter runs locally. Steam's global search, the rest of the Store, and Downloads can still surface games it hides.
+Steam stores and synchronizes game membership. The extension stores its own preferences in the local Steam browser profile and sends no telemetry. The adult filter runs locally. Steam's global search and Downloads can still surface games it hides.
 
-Wishlist games are not in the Library, so on the wishlist page the extension asks Steam's own store API for the content descriptors of the games on screen. The request carries only their app IDs and the Store country, and goes only to Steam. The answers stay on this PC for 30 days, so hiding is immediate for games you have already scrolled past.
+Store games are usually not in the Library, so on Store pages the extension asks Steam's own store API for the content descriptors of the games on the page. The request carries only their app IDs and the Store country, and goes only to Steam. Search results already include the descriptors, so they need no request. The answers stay on this PC for 30 days, so hiding is immediate for games you have already seen.
 
 Steam’s Library internals can change between client builds. The extension waits for the collection store to become ready and provides native fallbacks when its hooks are unavailable. See [Architecture](docs/architecture.md) for the integration boundaries and [AGENTS.md](AGENTS.md) for the tool-independent contributor guide.
 

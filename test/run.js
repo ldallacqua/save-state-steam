@@ -73,7 +73,7 @@ async function verifyEnglish(browser) {
   console.log('PASS  English settings, picker, context menu, private diagnostics, and fallback');
 }
 
-/** Módulo das páginas da loja (webkit): filtro adulto na lista de desejos. */
+/** Módulo das páginas da loja (webkit): filtro adulto na loja e na lista de desejos. */
 async function verifyStore(browser) {
   const page = await browser.newPage({ viewport: { width: 1180, height: 1600 } });
   const errors = [];

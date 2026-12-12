@@ -1,7 +1,7 @@
 // Esconder jogos adultos — um botão nas configurações do plugin e o botão de pânico da lista de jogos.
 //
 // Quais jogos: os que a própria Steam marca com conteúdo sexual (regra em shared/adult-content.ts,
-// a mesma da lista de desejos).
+// a mesma da Loja).
 //
 // Como somem: toda lista da biblioteca (coleções, Página inicial, recentes, coleções dinâmicas)
 // pergunta ao jogo `BIsAppBlocked()`, que é o filtro do Modo Família. Com o botão ligado, a nossa
@@ -11,7 +11,7 @@
 // Para as listas reagirem na hora: toda lista "visível" da Steam consulta a coleção Ocultos para
 // cada jogo. Trocar o conjunto dela por uma cópia igual faz a Steam recalcular as listas.
 //
-// A lista de desejos fica numa página da loja (webkit/index.ts), que não enxerga as preferências
+// A Loja (webkit/index.ts) roda nas páginas dela, que não enxergam as preferências
 // daqui: o valor também vai para a configuração do plugin no Millennium, que a loja lê.
 import { pluginConfig } from 'millennium';
 import { ADULT_DESCRIPTORS, HIDE_ADULT_CONFIG_KEY } from '../shared/adult-content';
@@ -216,17 +216,17 @@ function reachableCollections(cs: any): any[] {
   return [...out];
 }
 
-/** Leva o valor para a configuração do plugin, onde a página da lista de desejos lê. */
+/** Leva o valor para a configuração do plugin, onde as páginas da loja leem. */
 function shareHide() {
   try {
     // O tipo do Millennium só aceita texto na forma curta, mas a configuração guarda qualquer JSON.
     // A chamada fica direta: o compilador do Millennium acrescenta o nome do plugin nela.
     void pluginConfig.set(HIDE_ADULT_CONFIG_KEY, hide as unknown as string).catch((e: unknown) => {
-      console.warn('[save-state-steam] a lista de desejos não recebeu o filtro adulto', e);
+      console.warn('[save-state-steam] a loja não recebeu o filtro adulto', e);
     });
   } catch (e) {
-    // Millennium sem configuração de plugin: a lista de desejos fica sem o filtro.
-    console.warn('[save-state-steam] a lista de desejos não recebeu o filtro adulto', e);
+    // Millennium sem configuração de plugin: a loja fica sem o filtro.
+    console.warn('[save-state-steam] a loja não recebeu o filtro adulto', e);
   }
 }
 

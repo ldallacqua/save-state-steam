@@ -53,14 +53,14 @@ const out = path.join(__dirname, 'out');
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'harness.html'), html);
 
-// Página da loja: o módulo webkit numa lista de desejos de mentira, sem React nem Steam.
+// Página da loja: o módulo webkit numa loja de mentira (lista de desejos, busca, vitrines), sem React nem Steam.
 const webkitRuntime = fs.readFileSync(path.join(__dirname, 'webkit-runtime.js'), 'utf8');
 const webkitBundle = fs.readFileSync(path.join(root, 'dist', 'webkit.bundle.js'), 'utf8');
 const webkitHtml = `<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Save State for Steam · store harness</title>
 <style>body{margin:0;font:13px sans-serif}#wishlist{position:relative}#wishlist .inner{position:absolute;top:0;left:0;width:100%}</style></head>
-<body><div id="wishlist"><div class="inner"></div></div><pre id="results"></pre>
+<body><div id="wishlist"><div class="inner"></div></div><div id="store"></div><pre id="results"></pre>
 <script>window.__PLUGIN_ID = ${JSON.stringify(pluginId())};</script>
 <script>${webkitRuntime}</script>
 <script>"use strict";

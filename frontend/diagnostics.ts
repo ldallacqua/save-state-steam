@@ -3,9 +3,9 @@
 // Os patches do backend só rodam quando a Steam desenha a parte da UI onde eles ficam. Por isso
 // os componentes avisam aqui quando são chamados ("visto") e quando caem num caminho alternativo.
 // Os ganchos de métodos (AddApps, BIsAppBlocked, teclado) já guardam o próprio estado.
-// A lista de desejos roda numa página da loja e conta como foi pela configuração do plugin.
+// O filtro da loja roda nas páginas da loja e conta como foi pela configuração do plugin.
 import { pluginConfig, subscribePluginConfig } from 'millennium';
-import { WISHLIST_STATUS_CONFIG_KEY, parseWishlistStatus, type WishlistStatus } from '../shared/adult-content';
+import { STORE_STATUS_CONFIG_KEY, parseStoreStatus, type StoreStatus } from '../shared/adult-content';
 import { getAdultFilterState, isHidingAdult } from './adult-filter';
 import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
@@ -249,48 +249,46 @@ function adultCheck(): Check {
   return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: text.active } : { id: 'adult', label, tone: 'off', value: common.off };
 }
 
-// ---------- lista de desejos (página da loja) ----------
-let wishlist: WishlistStatus | null = null;
-let wishlistReadAt = 0;
+// ---------- loja (páginas webkit) ----------
+let store: StoreStatus | null = null;
+let storeReadAt = 0;
 
-function takeWishlistStatus(value: unknown) {
-  const next = parseWishlistStatus(value);
-  if (JSON.stringify(next) === JSON.stringify(wishlist)) return;
-  wishlist = next;
+function takeStoreStatus(value: unknown) {
+  const next = parseStoreStatus(value);
+  if (JSON.stringify(next) === JSON.stringify(store)) return;
+  store = next;
   changed();
 }
 
-function readWishlistStatus() {
-  wishlistReadAt = Date.now();
+function readStoreStatus() {
+  storeReadAt = Date.now();
   try {
-    void pluginConfig.get(WISHLIST_STATUS_CONFIG_KEY).then(takeWishlistStatus, () => {});
+    void pluginConfig.get(STORE_STATUS_CONFIG_KEY).then(takeStoreStatus, () => {});
   } catch {
     /* Millennium sem configuração de plugin */
   }
 }
 
-/** Lê como foi a última lista de desejos aberta e acompanha as próximas. */
-export function watchWishlistStatus() {
-  readWishlistStatus();
+/** Lê como foi a última página da loja com jogos e acompanha as próximas. */
+export function watchStoreStatus() {
+  readStoreStatus();
   try {
     subscribePluginConfig((key, value) => {
-      if (key === WISHLIST_STATUS_CONFIG_KEY) takeWishlistStatus(value);
+      if (key === STORE_STATUS_CONFIG_KEY) takeStoreStatus(value);
     });
   } catch {
     /* sem aviso: o painel relê ao ser aberto */
   }
 }
 
-function wishlistCheck(): Check {
-  const id = 'wishlist';
-  const label = labels.wishlist;
-  if (Date.now() - wishlistReadAt > 5000) readWishlistStatus(); // o aviso pode não atravessar da loja
+function storeCheck(): Check {
+  const id = 'store';
+  const label = labels.store;
+  if (Date.now() - storeReadAt > 5000) readStoreStatus(); // o aviso pode não atravessar da loja
   if (!isHidingAdult()) return { id, label, tone: 'off', value: common.off };
-  if (!wishlist) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen, hint: text.wishlistOpen };
-  const note = `rows=${wishlist.rows}`;
-  if (wishlist.structure === 'missing') return { id, label, tone: 'error', value: text.unavailable, hint: text.wishlistChanged, note: 'no-rows' };
-  if (wishlist.lookup === 'failed') return { id, label, tone: 'warn', value: text.partial, hint: text.wishlistLookupFailed, note: 'lookup-failed' };
-  return { id, label, tone: 'ok', value: text.active, note };
+  if (!store) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen, hint: text.storeOpen };
+  if (store.lookup === 'failed') return { id, label, tone: 'warn', value: text.partial, hint: text.storeLookupFailed, note: 'lookup-failed' };
+  return { id, label, tone: 'ok', value: text.active, note: `games=${store.games}` };
 }
 
 function keyboardCheck(): Check {
@@ -316,7 +314,7 @@ export function getChecks(): Check[] {
     safe('autoPlay', autoPlayCheck),
     safe('autoHold', autoHoldCheck),
     safe('adult', adultCheck),
-    safe('wishlist', wishlistCheck),
+    safe('store', storeCheck),
     safe('keyboard', keyboardCheck),
   ];
 }
