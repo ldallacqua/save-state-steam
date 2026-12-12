@@ -16,7 +16,7 @@ These instructions apply to contributors using any editor, coding assistant, or 
 | Status membership, synchronization, and cache | `frontend/collections.ts` |
 | Browser preferences and legacy migration | `frontend/preferences.ts` |
 | Picker, badges, and right-click menu | `frontend/components.tsx`, `frontend/context-menu.tsx`, `frontend/save-state-steam.css` |
-| Adult filtering, the panic button and the settings panel | `frontend/adult-filter.ts`, `frontend/panic-button.tsx`, `frontend/settings.tsx`, `shared/adult-content.ts` |
+| Adult filtering, the panic button, the show shortcut and the settings panel | `frontend/adult-filter.ts`, `frontend/panic-button.tsx`, `frontend/adult-hotkey.ts`, `frontend/settings.tsx`, `shared/adult-content.ts` |
 | Store pages (the adult filter in the Store and the wishlist) | `webkit/index.ts` |
 | Integration diagnostics and the bug report | `frontend/diagnostics.ts` |
 | Automatic moves: to PLAYING on launch, and the pause to ON HOLD | `frontend/auto-hold.ts` |

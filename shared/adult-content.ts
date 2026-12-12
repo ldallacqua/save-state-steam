@@ -14,6 +14,20 @@ export function hasAdultDescriptor(ids: unknown): boolean {
 }
 
 /**
+ * Atalho que mostra os jogos adultos de novo, na Biblioteca e na Loja. Só mostra: quem esconde é o
+ * botão de pânico, e uma tecla que alternasse revelaria os jogos se apertada às pressas com eles já
+ * escondidos. A letra vale pelo que está escrito na tecla (key), e pela posição (code) em teclados sem
+ * letras latinas. Ctrl+Alt fica de fora porque é o AltGr dos teclados ABNT.
+ */
+export const ADULT_HOTKEY_LABEL = 'Ctrl+Shift+A';
+
+export function isAdultHotkey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>): boolean {
+  if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return false;
+  const key = typeof e.key === 'string' ? e.key : '';
+  return /^[a-z]$/i.test(key) ? key.toLowerCase() === 'a' : e.code === 'KeyA';
+}
+
+/**
  * Configuração do plugin no Millennium, que os dois lados leem. A Biblioteca grava "esconder
  * adultos" a cada mudança; a loja grava como foi a última página dela com jogos.
  */

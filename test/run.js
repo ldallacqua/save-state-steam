@@ -111,7 +111,8 @@ async function main() {
       const errors = [];
       page.on('pageerror', (error) => errors.push(error));
       await page.goto(harness + '?LANGUAGE=brazilian#test');
-      await page.waitForFunction(() => document.title === 'PASS' || document.title === 'FAIL', null, { timeout: 35000 });
+      // ~40 s numa máquina comum: alguns casos esperam timers reais (a releitura de 3 s da configuração, por exemplo).
+      await page.waitForFunction(() => document.title === 'PASS' || document.title === 'FAIL', null, { timeout: 60000 });
       const result = await page.locator('#results').textContent();
       console.log(result);
       if (errors.length) throw new AggregateError(errors, 'Unhandled errors in the browser harness');

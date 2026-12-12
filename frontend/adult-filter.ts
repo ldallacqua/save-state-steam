@@ -12,8 +12,9 @@
 // cada jogo. Trocar o conjunto dela por uma cópia igual faz a Steam recalcular as listas.
 //
 // A Loja (webkit/index.ts) roda nas páginas dela, que não enxergam as preferências
-// daqui: o valor também vai para a configuração do plugin no Millennium, que a loja lê.
-import { pluginConfig } from 'millennium';
+// daqui: o valor também vai para a configuração do plugin no Millennium, que a loja lê. O caminho
+// de volta é o atalho Ctrl+Shift+A apertado na Loja: ela grava "mostrar" ali, e watchSharedHide aplica.
+import { pluginConfig, subscribePluginConfig } from 'millennium';
 import { ADULT_DESCRIPTORS, HIDE_ADULT_CONFIG_KEY } from '../shared/adult-content';
 import { notify } from './collections';
 import { findOwner, hookMethod } from './method-hook';
@@ -93,7 +94,7 @@ function currentPath(): string {
 
 /**
  * Botão de pânico: esconde os jogos adultos na hora e, se a página aberta for de um deles, volta
- * para a Página inicial da Biblioteca. Mostrar de novo só pelas configurações do plugin.
+ * para a Página inicial da Biblioteca. Mostrar de novo: pelas configurações ou por Ctrl+Shift+A.
  * Devolve true quando pediu para sair da página.
  */
 export function hideAdultNow(navigate: (path: string) => void): boolean {
@@ -216,16 +217,28 @@ function reachableCollections(cs: any): any[] {
   return [...out];
 }
 
+// Muda a cada gravação daqui, no começo e no fim: uma leitura da configuração que começou antes
+// da gravação terminar traria o valor velho (e o pânico podia ser desfeito por ele).
+let shareGen = 0;
+
 /** Leva o valor para a configuração do plugin, onde as páginas da loja leem. */
 function shareHide() {
+  shareGen++;
+  const done = () => {
+    shareGen++;
+  };
   try {
     // O tipo do Millennium só aceita texto na forma curta, mas a configuração guarda qualquer JSON.
     // A chamada fica direta: o compilador do Millennium acrescenta o nome do plugin nela.
-    void pluginConfig.set(HIDE_ADULT_CONFIG_KEY, hide as unknown as string).catch((e: unknown) => {
-      console.warn('[save-state-steam] a loja não recebeu o filtro adulto', e);
-    });
+    void pluginConfig
+      .set(HIDE_ADULT_CONFIG_KEY, hide as unknown as string)
+      .catch((e: unknown) => {
+        console.warn('[save-state-steam] a loja não recebeu o filtro adulto', e);
+      })
+      .finally(done);
   } catch (e) {
     // Millennium sem configuração de plugin: a loja fica sem o filtro.
+    done();
     console.warn('[save-state-steam] a loja não recebeu o filtro adulto', e);
   }
 }
@@ -237,6 +250,44 @@ export function setHideAdult(v: boolean) {
   install();
   if (state === 'ok') refreshLibrary();
   notify();
+}
+
+/** Valor lido da configuração do plugin. Gravar o mesmo valor de volta não muda nada: não há eco. */
+function takeSharedHide(value: unknown) {
+  if (typeof value !== 'boolean' || value === hide) return;
+  console.log('[save-state-steam] jogos adultos ' + (value ? 'escondidos' : 'à mostra') + ' pela configuração do plugin');
+  setHideAdult(value);
+}
+
+let sharedTimer: ReturnType<typeof setInterval> | undefined;
+const SHARED_POLL = 3000;
+
+/**
+ * Acompanha a configuração do plugin: o atalho apertado numa página da Loja grava lá que é para
+ * mostrar. O aviso de mudança pode não atravessar da Loja para cá, então, enquanto os jogos estão
+ * escondidos, a Biblioteca também relê o valor a cada poucos segundos (mostrados, não há o que ler:
+ * a Loja só grava "mostrar").
+ */
+export function watchSharedHide() {
+  try {
+    subscribePluginConfig((key, value) => {
+      if (key === HIDE_ADULT_CONFIG_KEY) takeSharedHide(value);
+    });
+  } catch (e) {
+    console.warn('[save-state-steam] a Biblioteca não recebe o aviso do filtro gravado pela Loja', e);
+  }
+  if (sharedTimer) return;
+  sharedTimer = setInterval(() => {
+    if (!hide) return;
+    const gen = shareGen;
+    try {
+      void pluginConfig.get(HIDE_ADULT_CONFIG_KEY).then((value) => {
+        if (gen === shareGen) takeSharedHide(value);
+      }, () => {});
+    } catch {
+      /* Millennium sem configuração de plugin: o atalho na Loja só vale na própria página */
+    }
+  }, SHARED_POLL);
 }
 
 /** Liga o filtro assim que a Steam carregar os jogos (idempotente). */

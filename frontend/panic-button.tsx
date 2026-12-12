@@ -2,7 +2,8 @@
 //
 // Fica no topo da lista de jogos, ao lado do botão de coleções (patch 7), e copia o visual dele.
 // Um clique liga "Esconder jogos adultos" na hora e sai da página de um jogo adulto, se estiver
-// aberta. Enquanto os jogos estão escondidos o botão some: mostrar de novo só pelas configurações.
+// aberta. Enquanto os jogos estão escondidos o botão some: mostrar de novo é pelas configurações ou
+// por Ctrl+Shift+A (adult-hotkey.ts).
 // Também some quando a biblioteca não tem jogos adultos ou o filtro não funciona nesta Steam.
 import * as Millennium from 'millennium';
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';

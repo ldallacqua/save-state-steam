@@ -225,6 +225,48 @@
         !document.querySelector('[data-ss-adult]') && rows().every((r) => r.offsetHeight === ROW));
       await config.set('hideAdult', true);
       check('ligado de novo, os adultos somem', rowFor(10).getAttribute('data-ss-adult') === 'row');
+
+      // Ctrl+Shift+A na loja: mostra na hora e leva o "mostrar" para a Biblioteca pela configuração
+      const key = (init = {}) => {
+        const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true, key: 'A', code: 'KeyA', ...init });
+        document.body.dispatchEvent(e);
+        return e;
+      };
+      const allShown = () => !document.querySelector('[data-ss-adult]') && rows().every((r) => r.offsetHeight === ROW);
+      let ev = key({ altKey: true });
+      check('atalho: Ctrl+Alt+Shift+A (AltGr) não mostra', rowFor(10).getAttribute('data-ss-adult') === 'row' && !ev.defaultPrevented);
+      ev = key({ key: 'q' });
+      check('atalho: vale a letra escrita na tecla, não a posição', rowFor(10).getAttribute('data-ss-adult') === 'row' && !ev.defaultPrevented);
+      ev = key();
+      check('atalho: Ctrl+Shift+A mostra os jogos na hora', allShown() && ev.defaultPrevented);
+      await wait(20);
+      check('atalho: grava "mostrar" na configuração, de onde a Biblioteca lê',
+        config.get('hideAdult') === false && localStorage.getItem('save-state-steam:hide-adult') === 'false');
+      ev = key();
+      check('atalho: com os jogos à mostra, a tecla passa e nada muda', !ev.defaultPrevented && allShown());
+      await config.set('hideAdult', true);
+      stop();
+
+      // uma leitura que começou antes do atalho terminar de gravar não traz o valor velho de volta
+      let staleRead;
+      stop = start({ readHide: () => new Promise((r) => (staleRead = r)) });
+      key();
+      await wait(20);
+      staleRead(true);
+      await wait(20);
+      check('atalho: uma leitura antiga da configuração não esconde de novo', allShown() && config.get('hideAdult') === false);
+      stop();
+
+      // a gravação falha: a página segue o valor da Biblioteca na próxima leitura
+      await config.set('hideAdult', true);
+      stop = start({ writeHide: () => Promise.reject(new Error('falha simulada')) });
+      await wait(20);
+      key();
+      check('atalho com a gravação falhando: mostra na página', allShown());
+      await wait(20);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await wait(20);
+      check('e a próxima leitura traz o valor da Biblioteca de volta', rowFor(10).getAttribute('data-ss-adult') === 'row');
       stop();
       inner.innerHTML = '';
 

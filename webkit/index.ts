@@ -6,7 +6,8 @@
 // desejos...), pela mesma regra da Biblioteca. A página de um jogo adulto volta para o início da loja.
 //
 // - Ligado ou não: vem da configuração do plugin no Millennium, que a Biblioteca grava a cada mudança.
-//   Mostrar de novo continua só nas configurações da extensão: a loja não tem botão para isso.
+//   Mostrar de novo: nas configurações da extensão ou por Ctrl+Shift+A, que a página ouve. Aí a página
+//   mostra na hora e grava "mostrar" na configuração, de onde a Biblioteca tira o novo valor.
 // - Onde estão os jogos: o HTML antigo da loja (busca, abas do início, DLCs, lista de desejos) marca
 //   cada jogo com data-ds-appid. As vitrines novas, em React, só têm o link /app/<id>, e algumas (a
 //   prévia das abas, faixas animadas) nem isso: só a imagem ou o vídeo do jogo, cujo endereço traz o
@@ -26,6 +27,7 @@ import {
   HIDE_ADULT_CONFIG_KEY,
   STORE_STATUS_CONFIG_KEY,
   hasAdultDescriptor,
+  isAdultHotkey,
   type StoreStatus,
 } from '../shared/adult-content';
 
@@ -94,6 +96,8 @@ export interface StoreEnv {
   country: () => string;
   readHide: () => Promise<unknown>;
   watchHide: (cb: (value: unknown) => void) => void;
+  /** Grava "esconder" na configuração do plugin (o atalho grava false). */
+  writeHide: (value: boolean) => Promise<unknown>;
   report: (status: StoreStatus) => void;
 }
 
@@ -140,8 +144,9 @@ function defaults(): StoreEnv {
         if (key === HIDE_ADULT_CONFIG_KEY) cb(value);
       });
     },
+    // Mesmo caso da Biblioteca: a configuração guarda JSON, o tipo pede texto, a chamada fica direta.
+    writeHide: (value) => pluginConfig.set(HIDE_ADULT_CONFIG_KEY, value as unknown as string),
     report: (status) => {
-      // Mesmo caso da Biblioteca: a configuração guarda JSON, o tipo pede texto, a chamada fica direta.
       void pluginConfig.set(STORE_STATUS_CONFIG_KEY, status as unknown as string).catch(() => {});
     },
   };
@@ -438,6 +443,8 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
   }
 
   // ---------- ligado ou não ----------
+  // O atalho grava daqui: uma leitura que começou antes da gravação terminar traria o valor velho.
+  let hideGen = 0;
   const setHide = (value: unknown) => {
     const next = value === true;
     try {
@@ -450,12 +457,34 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
     scan();
   };
   const readHide = () => {
+    const gen = hideGen;
     try {
-      env.readHide().then(setHide, () => {});
+      env.readHide().then((value) => {
+        if (gen === hideGen) setHide(value);
+      }, () => {});
     } catch {
       /* sem configuração do plugin: fica com o último valor */
     }
   };
+  // Ctrl+Shift+A: mostra os jogos na hora e leva o "mostrar" para a Biblioteca pela configuração.
+  // Se a gravação falhar, a próxima leitura traz o valor da Biblioteca de volta.
+  const onKey = (e: KeyboardEvent) => {
+    if (stopped || !hide || !isAdultHotkey(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    hideGen++;
+    setHide(false);
+    const done = (err?: unknown) => {
+      hideGen++;
+      if (err) console.warn('[save-state-steam] a Biblioteca não recebeu o atalho da Loja', err);
+    };
+    try {
+      env.writeHide(false).then(() => done(), (err) => done(err ?? 'erro'));
+    } catch (err) {
+      done(err ?? 'erro');
+    }
+  };
+  doc.addEventListener('keydown', onKey, true);
   try {
     env.watchHide((value) => {
       if (!stopped) setHide(value);
@@ -487,6 +516,7 @@ export function startStoreFilter(overrides: Partial<StoreEnv> = {}): () => void 
     if (flushTimer) clearTimeout(flushTimer);
     if (saveTimer) saveCache();
     doc.removeEventListener('visibilitychange', onVisible);
+    doc.removeEventListener('keydown', onKey, true);
     unmarkAll();
   };
 }

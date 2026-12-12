@@ -69,7 +69,7 @@ export const portuguese = {
     enableResume: "Ligue a opção acima para o jogo voltar sozinho quando você abrir.",
     hideAdult: "Esconder jogos adultos",
     adultUnavailable: "Não deu para ligar nesta versão da Steam.",
-    adultDescription: "Esconde da Biblioteca e da Loja os jogos com conteúdo sexual adulto ou nudez frequente e tira você da página de um jogo assim. Não remove nada das coleções nem da lista de desejos, e vale só neste PC. O olho riscado no topo da lista de jogos liga isto na hora; só aqui dá para mostrar de novo.",
+    adultDescription: "Esconde da Biblioteca e da Loja os jogos com conteúdo sexual adulto ou nudez frequente e tira você da página de um jogo assim. Não remove nada das coleções nem da lista de desejos, e vale só neste PC. O olho riscado no topo da lista de jogos liga isto na hora. Para mostrar de novo, desligue aqui ou aperte Ctrl+Shift+A na Biblioteca ou na Loja.",
     noAdultGames: "Nenhum jogo assim na sua biblioteca.",
     hideAdultList: "Ocultar a lista",
     showAdultList: (n: number): string => n === 1 ? 'Ver o jogo' : `Ver os ${n} jogos`,
@@ -100,6 +100,7 @@ export const portuguese = {
     coverSize: "Tamanho das capas",
     rowArt: "Imagens na lista",
     panicButton: "Botão de pânico",
+    hotkey: "Atalho Ctrl+Shift+A",
   },
   diagnostics: {
     waitingTip: "Abra a Biblioteca, uma coleção, a página de um jogo e o menu do botão direito para concluir a checagem.",

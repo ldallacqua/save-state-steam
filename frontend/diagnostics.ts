@@ -17,7 +17,7 @@ import { hasSteamKeyboardPause } from './steam-keyboard';
 const { common, diagnostics: text, labels } = strings;
 
 // ---------- partes da UI inseridas pelos patches ----------
-export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize' | 'panicButton';
+export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize' | 'panicButton' | 'hotkey';
 /** no-portal: menu do seletor sem portal · menu-parts: peças do menu da Steam não encontradas ·
  *  no-setting: a Steam não tem library_display_size · render-error: Boundary pegou um erro */
 export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'no-setting' | 'render-error';
@@ -33,6 +33,7 @@ const surfaces: Record<Surface, SurfaceState> = {
   contextMenu: { seen: false, issue: null },
   coverSize: { seen: false, issue: null },
   panicButton: { seen: false, issue: null },
+  hotkey: { seen: false, issue: null },
 };
 
 // Imagens na lista: quatro patches precisam funcionar juntos. list = altura das linhas (patch 5),
@@ -129,6 +130,7 @@ const SURFACE_ISSUES: Record<Surface, Partial<Record<SurfaceIssue, Pick<Check, '
     'no-setting': { tone: 'error', value: text.unavailable, hint: text.coverSizeUnavailable },
   },
   panicButton: {},
+  hotkey: {},
 };
 
 function surfaceCheck(id: Surface): Check {
@@ -308,7 +310,7 @@ export function getChecks(): Check[] {
   };
   return [
     safe('collections', collectionsCheck),
-    ...(['rowBadge', 'statusPicker', 'contextMenu', 'coverSize', 'panicButton'] as const).map((id) => safe(id, () => surfaceCheck(id))),
+    ...(['rowBadge', 'statusPicker', 'contextMenu', 'coverSize', 'panicButton', 'hotkey'] as const).map((id) => safe(id, () => surfaceCheck(id))),
     safe('rowArt', rowArtCheck),
     safe('exclusive', exclusiveCheck),
     safe('autoPlay', autoPlayCheck),

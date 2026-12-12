@@ -53,8 +53,15 @@
   // Configuração do plugin no Millennium. O compilador põe o nome do plugin na frente de cada chamada.
   const pluginConfigStore = {};
   const configWatchers = [];
+  // hideReads: leituras de hideAdult · delay: a resposta chega depois, com o valor do momento da leitura
+  const configTiming = { hideReads: 0, delay: 0 };
   const pluginConfig = {
-    get: async (plugin, key) => pluginConfigStore[plugin]?.[key],
+    get: async (plugin, key) => {
+      const value = pluginConfigStore[plugin]?.[key];
+      if (key === 'hideAdult') configTiming.hideReads++;
+      if (configTiming.delay) await new Promise((r) => setTimeout(r, configTiming.delay));
+      return value;
+    },
     set: async (plugin, key, value) => {
       (pluginConfigStore[plugin] ||= {})[key] = value;
       configWatchers.filter((w) => w.plugin === plugin).forEach((w) => w.cb(key, value));
@@ -69,6 +76,11 @@
     get: (key) => pluginConfigStore[window.__PLUGIN_ID]?.[key],
     // como a página da loja grava: passa pelo Millennium e avisa quem acompanha
     set: (key, value) => pluginConfig.set(window.__PLUGIN_ID, key, value),
+    // a loja grava, mas o aviso não atravessa para a Biblioteca
+    setSilently: (key, value) => {
+      (pluginConfigStore[window.__PLUGIN_ID] ||= {})[key] = value;
+    },
+    timing: configTiming,
   };
   window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown, pluginConfig, subscribePluginConfig };
   window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = {}; // onde o Millennium guarda o painel de configurações
@@ -1340,6 +1352,79 @@
       panic.unmount();
       window.MILLENNIUM_API.Navigation = prevNav;
       delete window.MainWindowBrowserManager;
+    }
+
+    // 17b) Ctrl+Shift+A mostra os jogos adultos de novo: pela tecla na Biblioteca e pela Loja (configuração do plugin)
+    {
+      const adultApp = window.appStore.allApps.find((o) => (o.content_descriptors || []).some((d) => d === 3 || d === 4));
+      const press = (init = {}) => {
+        const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true, key: 'A', code: 'KeyA', ...init });
+        document.body.dispatchEvent(e);
+        return e;
+      };
+      const hidden = () => ov(adultApp.appid).BIsAppBlocked() === true;
+      const shown = () => !hidden() && localStorage.getItem('save-state-steam:hide-adult') === 'false' && window.__config.get('hideAdult') === false;
+      const panic = mount(h(H.PanicButton, {}));
+      const button = () => panic.div.querySelector('.ss-panic');
+      const hideByPanic = async () => {
+        button().click();
+        await wait();
+      };
+
+      let e = press();
+      await wait();
+      check('atalho: com os jogos à mostra, Ctrl+Shift+A não esconde nada e deixa a tecla passar', shown() && !e.defaultPrevented);
+      await hideByPanic();
+      e = press({ altKey: true }); // AltGr nos teclados ABNT
+      await wait();
+      check('atalho: Ctrl+Alt+Shift+A (AltGr) não mostra', hidden() && !e.defaultPrevented);
+      e = press({ key: 'Q' }); // AZERTY: a tecla na posição do A tem Q escrito
+      await wait();
+      check('atalho: vale a letra escrita na tecla, não a posição', hidden() && !e.defaultPrevented);
+      e = press();
+      await wait();
+      check('atalho: Ctrl+Shift+A mostra os jogos, grava a escolha e avisa a Loja', shown() && e.defaultPrevented);
+      check('atalho: com os jogos à mostra, o botão de pânico volta', !!button());
+      await hideByPanic();
+      e = press({ key: 'Ф' }); // teclado russo: sem letra latina, vale a posição
+      await wait();
+      check('atalho: em teclado sem letras latinas vale a posição da tecla', shown() && e.defaultPrevented);
+
+      await hideByPanic();
+      await window.__config.set('hideAdult', false); // como a página da Loja grava ao apertar o atalho
+      await wait();
+      check('atalho na Loja: a Biblioteca mostra os jogos, grava a escolha e traz o botão de volta', shown() && !!button());
+
+      const until = async (cond, ms = 4500) => {
+        for (const end = Date.now() + ms; !cond() && Date.now() < end; ) await wait(50);
+        return cond();
+      };
+      await hideByPanic();
+      window.__config.setSilently('hideAdult', false);
+      check('atalho na Loja sem o aviso chegar: a Biblioteca relê a configuração e mostra em poucos segundos',
+        await until(shown) && !!button());
+
+      m = mount(settingsPanel().content);
+      await wait(80);
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      await hideByPanic();
+      const timing = window.__config.timing;
+      timing.delay = 600;
+      const readsBefore = timing.hideReads;
+      await until(() => timing.hideReads > readsBefore); // uma leitura começou e ainda vai trazer "esconder"
+      adultToggle().click(); // enquanto isso, o usuário mostra pelas configurações
+      await wait(800);
+      timing.delay = 0;
+      check('uma leitura antiga da configuração não esconde de novo o que o usuário acabou de mostrar',
+        timing.hideReads > readsBefore && shown(), String(timing.hideReads - readsBefore));
+
+      await openDiag(m.div);
+      const hotkeyDiag = diagOf(m.div, 'Atalho Ctrl+Shift+A');
+      check('diagnóstico: atalho Ativo', hotkeyDiag?.tone === 'ok', JSON.stringify(hotkeyDiag));
+      check('a descrição do filtro ensina o atalho',
+        /aperte Ctrl\+Shift\+A na Biblioteca ou na Loja/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
+      m.unmount();
+      panic.unmount();
     }
 
     // 18) loja: as páginas da loja (webkit) contam como foi pela configuração do plugin
