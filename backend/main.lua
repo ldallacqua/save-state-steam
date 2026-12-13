@@ -139,6 +139,19 @@ local function get_patches()
                 },
             },
         },
+        -- 9) Menu do sino. Chama o hook da lista original na Steam e passa os grupos
+        --    ao filtro antes de renderizar as linhas, para não sobrar um cartão vazio.
+        --    A lista nativa fica em um componente próprio, inclusive sem o plugin.
+        {
+            find = [=[function [\w$]+\([\w$]+\)\{const\{popupRef:[\w$]+,onVisibleCallback:[\w$]+\}=[\w$]+,[\w$]+=\(0,[\w$]+\.[\w$]+\)\(\),\[[\w$]+,[\w$]+\]=[\w$]+\.useState\(!1\)]=],
+            file = [=[\bsp\.js$]=],
+            transforms = {
+                {
+                    match   = [=[function ([\w$]+)\(([\w$]+)\)\{const(\{popupRef:[\w$]+,onVisibleCallback:[\w$]+\}=[\w$]+),([\w$]+)=(\(0,[\w$]+\.[\w$]+\)\(\)),(\[[\w$]+,[\w$]+\]=([\w$]+)\.useState\(!1\))]=],
+                    replace = [=[function \1(\2){const groups=\5,Filter=(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.NotificationMenu;return \7.createElement(Filter??\1SaveState,{...\2,ssMenu:\1SaveState,ssGroups:groups})}function \1SaveState(\2){const\3,\4=\2.ssGroups,\6]=],
+                },
+            },
+        },
     }
 end
 

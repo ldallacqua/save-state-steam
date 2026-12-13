@@ -81,7 +81,7 @@ export function StatusIcon({ status }: { status: string }) {
 }
 
 // ---------- proteção: um erro nosso nunca pode derrubar a lista de jogos ----------
-export class Boundary extends Component<{ where: string; surface?: Surface; children?: ReactNode }, { failed: boolean }> {
+export class Boundary extends Component<{ where: string; surface?: Surface; children?: ReactNode; fallback?: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -91,7 +91,7 @@ export class Boundary extends Component<{ where: string; surface?: Surface; chil
     if (this.props.surface) reportRenderError(this.props.surface, error);
   }
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? this.props.fallback ?? null : this.props.children;
   }
 }
 

@@ -14,7 +14,7 @@ flowchart LR
 
 ## Startup and fallbacks
 
-The Lua backend patches eight points in Steam's Library bundle. The patch looks up `SaveStateHooks` only when Millennium exposes its plugin registry. A missing row badge, picker, or cover size choice renders an empty extension slot. A missing context menu hook leaves Steam's menu in place. The frontend checks that the collection store is ready before reading getters that depend on data loaded from Steam storage.
+The Lua backend patches nine points in Steam's client bundle. The patch looks up `SaveStateHooks` only when Millennium exposes its plugin registry. A missing row badge, picker, or cover size choice renders an empty extension slot. A missing context menu or notifications hook leaves Steam's menu in place. The frontend checks that the collection store is ready before reading getters that depend on data loaded from Steam storage.
 
 `frontend/diagnostics.ts` turns these fallbacks into a visible state. A patch only runs when Steam renders its part of the UI, so each inserted component reports when Steam calls it and when it takes a fallback path. Error boundaries report caught errors. The method hooks for exclusive statuses, the adult filter, and the keyboard pause expose their install state. The settings panel lists each integration and copies a report with the extension, Millennium, and Steam versions. The report leaves out game and collection names.
 
@@ -51,6 +51,10 @@ The frontend selects English or Brazilian Portuguese from the Steam client langu
 Preferences live under `save-state-steam:` in the Steam browser profile. `frontend/preferences.ts` copies legacy values only when the corresponding current preference is absent.
 
 The optional adult filter uses Steam content descriptors and refreshes visibility in its Library UI. The filter leaves the stored memberships and Hidden collection intact. Its visibility scope is limited to Library surfaces that use the intercepted Steam check.
+
+## Notifications bell
+
+The desktop bell menu filters wishlist sale notifications before Steam builds the rows. Each card has a featured app ID, including cards for a group of games. The extension checks that app against Steam's Store item cache, using the same content descriptors as the Library and Store. The cache already serves the cards and covers games outside the Library. A sale stays out of the menu while its featured game is unclassified or if Steam identifies it as adult. The filter changes only the groups passed to the bell menu, so toggling it updates an open menu without modifying the notification store.
 
 ## Store
 

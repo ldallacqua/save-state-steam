@@ -1464,7 +1464,7 @@
       const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
       check('loja: Desligado com o filtro desligado', st()?.tone === 'off', JSON.stringify(st()));
       check('a descrição do filtro fala da Loja e da página de um jogo adulto',
-        /da Biblioteca e da Loja/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? '') &&
+        /da Biblioteca, da Loja e dos avisos de promoção no sino/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? '') &&
         /tira você da página de um jogo assim/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
       adultToggle().click();
       await wait();
@@ -1486,6 +1486,59 @@
       check('loja: desligar o filtro volta para Desligado e avisa a loja',
         st()?.tone === 'off' && window.__config.get('hideAdult') === false, JSON.stringify(st()));
       m.unmount();
+    }
+
+    // 19) menu do sino: o filtro recebe os grupos da Steam antes de criar as linhas.
+    {
+      const card = (name, appid, type = 8, appids = [appid]) => ({
+        name, notifications: [{ data: { type, item: { body_data: JSON.stringify({ appid, appids }) } } }],
+      });
+      const groups = Object.freeze([
+        card('Velvet Arcade', '990001'),
+        card('Moonlit Theater', 990002, 8, [990002, 990006]),
+        card('Morning Harbor', 990003, 8, [990003, 990001]),
+        card('Orbit Workshop', 990004),
+        card('Foggy Station', 990005),
+        card('Trade offer', 990001, 9),
+      ]);
+      const descriptors = new Map([[990001, [3]], [990002, [4]], [990003, [1]]]);
+      const requests = new Map();
+      window.StoreItemCache = {
+        GetApp: (id) => descriptors.has(id) ? { GetContentDescriptorIDs: () => descriptors.get(id) } : undefined,
+        QueueAppRequest: (id) => new Promise((resolve) => requests.set(id, resolve)),
+      };
+      const SteamMenu = ({ ssGroups, onVisibleCallback }) => h('div', {
+        'data-popup-props': !!onVisibleCallback,
+        children: ssGroups.map((group) => h('article', { children: group.name }, group.name)),
+      });
+      const menu = mount(h(H.NotificationMenu, { ssMenu: SteamMenu, ssGroups: groups, onVisibleCallback: {} }));
+      const cards = () => [...menu.div.querySelectorAll('article')].map((el) => el.textContent).join('|');
+      const original = cards();
+      m = mount(settingsPanel().content);
+      await openDiag(m.div);
+      const toggle = () => fieldOf(m.div, 'Esconder jogos adultos').querySelector('[data-toggle]');
+      check('sino: com o filtro desligado, a Steam recebe todos os avisos e as props do menu',
+        original === groups.map((g) => g.name).join('|') && menu.div.querySelector('[data-popup-props]').dataset.popupProps === 'true');
+      toggle().click();
+      await wait();
+      check('sino: esconde os cartões adultos e pendentes, mesmo fora da Biblioteca',
+        cards() === 'Morning Harbor|Trade offer' && !ov(990001) && !ov(990002), cards());
+      check('sino: a cache da Steam recebe apenas os appids ainda sem descritores',
+        [...requests.keys()].join(',') === '990004,990005');
+      descriptors.set(990004, []);
+      requests.get(990004)?.();
+      requests.get(990005)?.();
+      await wait();
+      check('sino: promoções confirmadas voltam sem reabrir o menu, e o aviso desconhecido continua oculto',
+        cards() === 'Morning Harbor|Orbit Workshop|Trade offer', cards());
+      check('sino: o diagnóstico registra promoções sem informação de conteúdo',
+        diagOf(m.div, 'Filtro no sino')?.tone === 'warn', JSON.stringify(diagOf(m.div, 'Filtro no sino')));
+      toggle().click();
+      await wait();
+      check('sino: desligar restaura a ordem e todos os cartões no menu aberto', cards() === original, cards());
+      menu.unmount();
+      m.unmount();
+      delete window.StoreItemCache;
     }
 
     out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);

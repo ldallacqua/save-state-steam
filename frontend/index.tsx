@@ -1,6 +1,7 @@
 // Save State for Steam — ponto de entrada do frontend (roda no SharedJSContext da Steam).
 import { definePlugin } from 'millennium';
 import { applyHideOnStart, startAdultFilter, watchSharedHide } from './adult-filter';
+import { NotificationMenu } from './adult-notifications';
 import { watchStoreStatus } from './diagnostics';
 import { startAutoHold } from './auto-hold';
 import { readUserCollections, start } from './collections';
@@ -18,9 +19,10 @@ import { SettingsPanel } from './settings';
  *   CoverSizePicker  → P/M/G no cabeçalho das coleções, ao lado de "Ordenar por"
  *   rowArt, rowArtClass, gameRowHeight, gameRowsChanged → banners ou capas no lugar dos ícones da lista de jogos
  *   PanicButton → olho riscado no topo da lista de jogos: esconde os jogos adultos na hora
+ *   NotificationMenu → filtro de promoções no menu do sino
  */
 /** @ffi */
-export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems, CoverSizePicker, rowArt, rowArtClass, gameRowHeight, gameRowsChanged, PanicButton };
+export const SaveStateHooks = { RowBadge, StatusPicker, ContextMenuItems, CoverSizePicker, rowArt, rowArtClass, gameRowHeight, gameRowsChanged, PanicButton, NotificationMenu };
 
 const Icon = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" style={{ marginRight: 5 }} aria-hidden="true">

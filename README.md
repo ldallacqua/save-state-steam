@@ -20,6 +20,7 @@ _Preview generated from the test harness with fictional games._
 | Collection view | A cover size choice (**S**, **M**, **L**) beside **Sort by**. It uses Steam’s own Library display size, which also appears in Steam’s Library settings. |
 | Game details | A status picker next to the Play controls. |
 | Store | With **Hide adult games** on, adult games also leave the Store: the home page, search, recommendations, and your wishlist, which closes the gaps. An adult game's Store page returns to the Store home. The panic button turns this on as well, and **Ctrl+Shift+A** on a Store page shows the games again everywhere. |
+| Notifications bell | With **Hide adult games** on, a wishlist sale card stays out of the desktop bell menu when the featured game is adult or Steam has yet to provide its content descriptors. Other notifications still appear. |
 | Right-click menu | A **Status** submenu for one game or a multi-selection, with counts, checkmarks, and **No status** to clear the selection’s statuses. Regular collections retain their native menu entries. |
 | Drag and drop | With exclusive statuses enabled, dropping a game into one status collection removes it from the others. |
 | Move to PLAYING on launch | Optional. Opening a game can move it to `PLAYING`, even if it has no status. Games in `PLAYED` or `COMPLETED` keep their status. Software and tools never get a status. |

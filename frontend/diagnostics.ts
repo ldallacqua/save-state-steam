@@ -18,10 +18,10 @@ import { hasSteamKeyboardPause } from './steam-keyboard';
 const { common, diagnostics: text, labels } = strings;
 
 // ---------- partes da UI inseridas pelos patches ----------
-export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize' | 'panicButton' | 'hotkey';
+export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize' | 'panicButton' | 'hotkey' | 'notifications';
 /** no-portal: menu do seletor sem portal · menu-parts: peças do menu da Steam não encontradas ·
  *  no-setting: a Steam não tem library_display_size · render-error: Boundary pegou um erro */
-export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'no-setting' | 'render-error';
+export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'no-setting' | 'render-error' | 'notification-lookup';
 
 interface SurfaceState {
   seen: boolean;
@@ -35,6 +35,7 @@ const surfaces: Record<Surface, SurfaceState> = {
   coverSize: { seen: false, issue: null },
   panicButton: { seen: false, issue: null },
   hotkey: { seen: false, issue: null },
+  notifications: { seen: false, issue: null },
 };
 
 // Imagens na lista: quatro patches precisam funcionar juntos. list = altura das linhas (patch 5),
@@ -132,11 +133,15 @@ const SURFACE_ISSUES: Record<Surface, Partial<Record<SurfaceIssue, Pick<Check, '
   },
   panicButton: {},
   hotkey: {},
+  notifications: {
+    'notification-lookup': { tone: 'warn', value: text.partial, hint: text.notificationLookupFailed },
+  },
 };
 
 function surfaceCheck(id: Surface): Check {
   const label = labels[id];
   const s = surfaces[id];
+  if (id === 'notifications' && !isHidingAdult()) return { id, label, tone: 'off', value: common.off };
   if (s.issue === 'render-error') {
     return {
       id, label, tone: 'error', value: text.failed,
@@ -334,6 +339,7 @@ export function getChecks(): Check[] {
     safe('autoPlay', autoPlayCheck),
     safe('autoHold', autoHoldCheck),
     safe('adult', adultCheck),
+    safe('notifications', () => surfaceCheck('notifications')),
     safe('store', storeCheck),
     safe('hideOnStart', hideOnStartCheck),
     safe('keyboard', keyboardCheck),
