@@ -5,7 +5,7 @@
 // (em vez de um card por item) e detalhes sob demanda.
 import { DialogButton, Dropdown, Field, Toggle } from 'millennium';
 import { FocusEvent, MouseEvent as ReactMouseEvent, useEffect, useState, useSyncExternalStore } from 'react';
-import { getAdultGames, isAdultFilterAvailable, isHidingAdult, setHideAdult } from './adult-filter';
+import { getAdultGames, isAdultFilterAvailable, isHidingAdult, isHidingOnStart, setHideAdult, setHideOnStart } from './adult-filter';
 import {
   AUTO_HOLD_DAYS,
   findAutoHoldStatuses,
@@ -43,6 +43,7 @@ import {
   summarize,
   type Tone,
 } from './diagnostics';
+import { getLibraryViewVersion, getRowArt, ROW_ART_MODES, RowArtMode, setRowArt, subscribeLibraryView } from './library-view';
 import { strings } from './localization';
 
 const { common, guide: guideText, settings: text } = strings;
@@ -228,6 +229,19 @@ function AutoHoldSection() {
 }
 
 // =====================================================================
+// Imagens na lista de jogos: ícones da Steam, banners ou capas, em linhas mais altas
+// =====================================================================
+function RowArtSection() {
+  useSyncExternalStore(subscribeLibraryView, getLibraryViewVersion);
+  const options = ROW_ART_MODES.map((m) => ({ data: m, label: text.rowArtModes[m] }));
+  return (
+    <Field label={text.rowArt} childrenLayout="below" description={text.rowArtDescription}>
+      <Dropdown rgOptions={options} selectedOption={getRowArt()} onChange={(o) => setRowArt(o.data as RowArtMode)} />
+    </Field>
+  );
+}
+
+// =====================================================================
 // Esconder jogos adultos: a lista fica dentro do mesmo card
 // =====================================================================
 function AdultSection() {
@@ -265,6 +279,19 @@ function AdultSection() {
 }
 
 // =====================================================================
+// Esconder ao abrir a Steam: cada sessão começa com os jogos adultos escondidos
+// =====================================================================
+function HideOnStartSection() {
+  const available = isAdultFilterAvailable();
+  const on = isHidingOnStart();
+  return (
+    <Field label={text.hideOnStart} description={available ? text.hideOnStartDescription : text.adultUnavailable}>
+      <Toggle value={on} disabled={!available && !on} onChange={setHideOnStart} />
+    </Field>
+  );
+}
+
+// =====================================================================
 // Diagnóstico: resumo, detalhes sob demanda e o relatório
 // =====================================================================
 function DiagStatus({ tone, children }: { tone: Tone; children: string }) {
@@ -280,6 +307,7 @@ type CopyState = 'idle' | 'copied' | 'failed';
 function DiagnosticsSection() {
   useSyncExternalStore(subscribeDiagnostics, getDiagnosticsVersion);
   useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
+  useSyncExternalStore(subscribeLibraryView, getLibraryViewVersion);
   const [env, setEnv] = useState<Environment | null>(null);
   const [copy, setCopy] = useState<CopyState>('idle');
   /** null = automático: aberto quando algo precisa de atenção */
@@ -351,7 +379,7 @@ function DiagnosticsSection() {
               <li key={c.id} className="ss-diag-row">
                 <span className="ss-diag-label">{c.label}</span>
                 <DiagStatus tone={c.tone}>{c.value}</DiagStatus>
-                {c.hint && (c.tone === 'warn' || c.tone === 'error') && <p className="ss-diag-hint">{c.hint}</p>}
+                {c.hint && (c.tone === 'warn' || c.tone === 'error' || c.tone === 'waiting') && <p className="ss-diag-hint">{c.hint}</p>}
               </li>
             ))}
           </ul>
@@ -376,7 +404,9 @@ export function SettingsPanel() {
       <AutoPlaySection />
       <AutoHoldSection />
       <CollectionsSection />
+      <RowArtSection />
       <AdultSection />
+      <HideOnStartSection />
       <DiagnosticsSection />
     </>
   );

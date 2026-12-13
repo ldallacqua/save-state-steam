@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { attachAdultHotkey } from './adult-hotkey';
 import { getStatusDefs, getStatusesForApp, getVersion, setStatus, StatusDef, subscribe } from './collections';
 import { markSeen, reportRenderError, type Surface } from './diagnostics';
 import { strings } from './localization';
@@ -20,10 +21,12 @@ import { SAVE_STATE_CSS } from './styles.generated';
 const { common, picker: text } = strings;
 
 // ---------- CSS: injetado uma vez por documento (a Steam desenha em janelas separadas) ----------
+// Cada janela preparada aqui também ganha o atalho que mostra os jogos adultos de novo.
 const styledDocs = new WeakSet<Document>();
 export function ensureStyles(doc: Document | null | undefined) {
   if (!doc || styledDocs.has(doc)) return;
   styledDocs.add(doc);
+  attachAdultHotkey(doc.defaultView);
   if (doc.getElementById('save-state-steam-css')) return;
   const el = doc.createElement('style');
   el.id = 'save-state-steam-css';
@@ -78,7 +81,7 @@ export function StatusIcon({ status }: { status: string }) {
 }
 
 // ---------- proteção: um erro nosso nunca pode derrubar a lista de jogos ----------
-export class Boundary extends Component<{ where: string; surface?: Surface; children?: ReactNode }, { failed: boolean }> {
+export class Boundary extends Component<{ where: string; surface?: Surface; children?: ReactNode; fallback?: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -88,7 +91,7 @@ export class Boundary extends Component<{ where: string; surface?: Surface; chil
     if (this.props.surface) reportRenderError(this.props.surface, error);
   }
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? this.props.fallback ?? null : this.props.children;
   }
 }
 
