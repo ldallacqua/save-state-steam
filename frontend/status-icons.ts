@@ -23,6 +23,8 @@ export const STATUS_ICONS: Record<string, IconShape[]> = {
     { d: 'M5 3h1c.6 0 1 .4 1 1v8c0 .6-.4 1-1 1H5c-.6 0-1-.4-1-1V4c0-.6.4-1 1-1z', fill: true },
     { d: 'M10 3h1c.6 0 1 .4 1 1v8c0 .6-.4 1-1 1h-1c-.6 0-1-.4-1-1V4c0-.6.4-1 1-1z', fill: true },
   ],
+  // seta até a barra: o próximo da fila
+  'up-next': [{ d: 'M2.5 8h8' }, { d: 'M7.5 5l3 3-3 3' }, { d: 'M13.5 3.5v9' }],
   // bandeja de entrada: fila de espera
   backlog: [
     { d: 'M2.5 9.5 4.2 4.4c.2-.5.6-.9 1.2-.9h5.2c.6 0 1 .4 1.2.9l1.7 5.1V12c0 .6-.4 1-1 1h-9c-.6 0-1-.4-1-1z' },
@@ -43,7 +45,14 @@ export const STATUS_ICONS: Record<string, IconShape[]> = {
   retired: [{ d: 'M2.5 3.5h11v3h-11z' }, { d: 'M3.5 6.5V12c0 .6.4 1 1 1h7c.6 0 1-.4 1-1V6.5' }, { d: 'M6.5 9h3' }],
   // x pequeno e discreto
   dropped: [{ d: 'M5 5l6 6M11 5l-6 6' }],
-  // lixeira
+  // olho fechado: deixado de lado, sem julgamento
+  ignored: [
+    { d: 'M2.5 6.5c1.4 2.1 3.3 3.2 5.5 3.2s4.1-1.1 5.5-3.2' },
+    { d: 'M8 9.7v2.3' },
+    { d: 'M4.7 8.9l-1.2 1.8' },
+    { d: 'M11.3 8.9l1.2 1.8' },
+  ],
+  // lixeira (TRASH, nome antigo de IGNORED)
   trash: [
     { d: 'M2.5 4.5h11' },
     { d: 'M6 4.5V3h4v1.5' },

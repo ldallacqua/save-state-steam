@@ -62,7 +62,7 @@ const CONFLICTS_SHOWN = 5;
 // =====================================================================
 // Sugestão de uso: para quem não sabe por onde começar. Cada um organiza como quiser.
 // =====================================================================
-const GUIDE = ['playing', 'on-hold', 'backlog', 'maybe', 'played', 'completed', 'dropped', 'trash'] as const;
+const GUIDE = ['playing', 'on-hold', 'up-next', 'backlog', 'maybe', 'played', 'completed', 'dropped', 'ignored'] as const;
 
 function StatusGuide() {
   return (

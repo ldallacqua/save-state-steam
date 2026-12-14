@@ -70,7 +70,7 @@ async function verifyEnglish(browser) {
     await page.locator(settingsReady).waitFor();
     const report = await page.getByLabel('Diagnostic report').textContent();
     assert.match(report, /^Generated at /m);
-    assert.match(report, /Collections: Loaded \(10 status collections\)/);
+    assert.match(report, /Collections: Loaded \(11 status collections\)/);
     assert.match(report, /Status picker: Active/);
     const names = [...Object.values(fixture.apps).map((app) => app.name), ...fixture.collections.map((col) => col.name)];
     assert.deepEqual(names.filter((name) => report.includes(name)), []);

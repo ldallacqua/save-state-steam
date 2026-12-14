@@ -11,7 +11,7 @@ import { pauseSteamKeyboardSimulator } from './steam-keyboard';
 const { score: text } = strings;
 
 const PRESETS = [50, 60, 70, 80, 90, 100];
-/** Status em que faz sentido pedir a nota: o jogo acabou de algum jeito. TRASH fica de fora. */
+/** Status em que faz sentido pedir a nota: o jogo acabou de algum jeito. IGNORED (e TRASH) fica de fora. */
 const PROMPT_STATUSES = new Set(['completed', 'played', 'dropped', 'retired']);
 const TYPE_DELAY_MS = 400;
 

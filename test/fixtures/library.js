@@ -18,11 +18,13 @@ const apps = {
   900015: { name: 'Umber Line', cd: [] },
   900016: { name: 'Violet Moraine', cd: [] },
   900017: { name: 'Winter Circuit', cd: [] },
+  900018: { name: 'Xenon Harbor', cd: [] },
 };
 
 const collections = [
   { id: 'test-playing', name: 'PLAYING', added: [900003, 900011] },
   { id: 'test-on-hold', name: 'ON HOLD', added: [900008] },
+  { id: 'test-up-next', name: 'UP NEXT', added: [900018] },
   { id: 'test-backlog', name: 'BACKLOG', added: [900005, 900007, 900010] },
   { id: 'test-maybe', name: 'MAYBE', added: [900002] },
   { id: 'test-to-replay', name: 'TO REPLAY', added: [900013] },
@@ -30,7 +32,7 @@ const collections = [
   { id: 'test-completed', name: 'COMPLETED', added: [900014, 900017] },
   { id: 'test-retired', name: 'RETIRED', added: [900016] },
   { id: 'test-dropped', name: 'DROPPED', added: [900009] },
-  { id: 'test-trash', name: 'TRASH', added: [900012] },
+  { id: 'test-ignored', name: 'IGNORED', added: [900012] },
   { id: 'favorite', name: 'Favoritos', added: [900014] },
   { id: 'hidden', name: 'Ocultos', added: [900015] },
 ];
