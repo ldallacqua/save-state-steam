@@ -18,7 +18,9 @@ These instructions apply to contributors using any editor, coding assistant, or 
 | Picker, badges, and right-click menu | `frontend/components.tsx`, `frontend/context-menu.tsx`, `frontend/save-state-steam.css` |
 | Adult filtering, the panic button, the show shortcut and the settings panel | `frontend/adult-filter.ts`, `frontend/panic-button.tsx`, `frontend/adult-hotkey.ts`, `frontend/settings.tsx`, `shared/adult-content.ts` |
 | Store pages (the adult filter in the Store and the wishlist) | `webkit/index.ts` |
-| Integration diagnostics and the bug report | `frontend/diagnostics.ts` |
+| Integration diagnostics and the bug report | `frontend/diagnostics.ts`, `frontend/patch-check.ts` (whether the patches reached Steam) |
+| Game list CSV export | `frontend/export.ts`, `save_games_csv` in `backend/main.lua` |
+| Game scores: chip, popover and scores file | `frontend/score-picker.tsx`, `frontend/scores.ts`, `load_scores` and `save_scores` in `backend/main.lua` |
 | Automatic moves: to PLAYING on launch, and the pause to ON HOLD | `frontend/auto-hold.ts` |
 | Reproduction and behavior checks | `test/harness-runtime.js`, `test/fixtures/library.js`, `test/webkit-runtime.js` |
 
@@ -26,7 +28,7 @@ These instructions apply to contributors using any editor, coding assistant, or 
 
 - Read collection getters through the readiness check. The store object can exist before the data that its getters dereference.
 - Keep Steam responsible for collection writes and cloud synchronization. Use the existing collection methods and keep common collections independent of status changes.
-- Preserve the native menu fallback, individual error boundaries, and idempotent method hooks. Recheck the installed client with `npm run check-patches -- "<Steam folder>"` when changing the Lua patches.
+- Preserve the native menu fallback, individual error boundaries, and idempotent method hooks. Recheck the installed client with `npm run check-patches -- "<Steam folder>"` when changing the Lua patches, and update `PATCH_MARKERS` in `frontend/patch-check.ts` with them.
 - Report each new integration point to `frontend/diagnostics.ts` so the settings panel can show it. Keep game and collection names out of the copied report.
 - Keep the collection index and its invalidation together. A sync can replace members without changing the count. Add a focused regression case to the fixture suite when changing that behavior.
 - Keep `millennium.toml` as the source for the package ID. The old storage prefix remains only for migration and its tests. Preserve current preferences when migrating.

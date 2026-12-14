@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a score from 0 to 100 for each game. A **Score** chip beside the status picker on the game page opens a small panel: type the number, drag the slider, or pick 50 to 100. It saves by itself, and **Clear score** removes it. Finished games without a score (`COMPLETED`, `PLAYED`, `DROPPED`, `RETIRED`) show **Rate it**. Scores are kept in a file in the Steam folder, appear in the sidebar icon’s tooltip, and are exported as `my_score` in the CSV.
+- Added **Export game list** to the extension settings. It saves a CSV file to your Downloads folder with each game’s status, your score, other collections, hours played, and the date you last opened it, plus the release date, install state, and review scores when Steam provides them. Send it to an AI and ask what to play next. Hidden games stay out, and so do adult games while **Hide adult games** is on. If the file can’t be saved, the same list can be copied instead.
 - Added a cover size choice (**S**, **M**, **L**) to the header of each collection, beside **Sort by**. It sets Steam’s own Library display size, so the grid resizes at once and the choice also shows in Steam’s Library settings.
 - Added an optional setting to show each game’s banner or portrait cover in place of its icon in the Library sidebar, in taller rows. Custom artwork set in Steam shows too.
 - Extended **Hide adult games** to the Store: the home page, search, recommendations, bundles, and the wishlist, where the remaining games close the gap. An adult game's Store page returns to the Store home. The panic button turns it on there too. To tell which games are adult, the extension reads the content descriptors in search results and asks Steam's store API for the other games on the page, and keeps the answers on this PC for 30 days.
@@ -13,6 +15,8 @@
 - Added an optional move to `PLAYING` on launch, including for games without a status. Games in `PLAYED` or `COMPLETED` keep their status. Software, tools and games in more than one status are left alone.
 - Added `PLAYED` as a recognized status, with its own icon and color, for games you have played with no pending goal, including endless, multiplayer, and live-service games.
 - Added a suggested use for each status to the settings (**Como usar cada status**) and the README. It is a suggestion, and any collection can still be used as a status.
+- Fixed the Library badge, status picker, **Status** menu, cover size, panic button, sidebar images, and bell menu filter all disappearing after a Steam restart. The bell menu patch produced invalid code under Millennium’s Rust regex rules, so Millennium dropped every patch. `npm run check-patches` now applies replacements with the same rules.
+- Added a **Steam patches** row at the top of **Diagnóstico**. When Steam opens without the extension’s changes, it shows the error and what to do, and the parts that depend on them show **Not applied** instead of waiting forever. The copied report lists which patches are missing.
 - Added a **Diagnóstico** section to the extension settings. It shows which Steam integrations are active in the current session, explains how to check the ones that have not appeared yet, and copies a report with the extension, Millennium, and Steam versions for bug reports.
 - Redesigned the extension settings for Millennium's narrow settings drawer. Status collections are one compact list with their icons and game counts, conflicts appear inside that list, the adult-game list opens inside its own setting, and diagnostic details open on demand.
 

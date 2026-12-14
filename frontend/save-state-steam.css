@@ -111,6 +111,90 @@
 .ss-chip[aria-expanded="true"] .ss-chip-caret { transform: rotate(180deg); }
 .ss-chip:disabled, .ss-chip[aria-disabled="true"] { opacity: .45; cursor: default; pointer-events: none; }
 
+/* ---------- nota (chip ao lado do status) ---------- */
+/* Sem escala de cor: o número e o anel dizem a nota; as cores ficam para os status. */
+.ss-score { --gauge: #c6d4df; flex: none; gap: 7px; padding: 0 12px 0 9px; white-space: nowrap; }
+.ss-gauge .ss-gauge-track { stroke: rgba(255,255,255,.30); stroke-width: 2; }
+.ss-gauge .ss-gauge-arc { stroke: var(--gauge); stroke-width: 2; stroke-linecap: butt; }
+.ss-score[data-rated="false"] { color: #9aa3ab; }
+.ss-score[data-rated="false"] .ss-gauge-track { stroke: rgba(255,255,255,.35); stroke-width: 1.5; stroke-dasharray: 2.2 2.2; }
+.ss-score[data-rated="false"]:hover { color: var(--ss-text); }
+.ss-score[data-rated="true"] .ss-chip-label { min-width: 2ch; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; }
+/* jogo terminado sem nota: um convite discreto, nunca abre sozinho */
+.ss-score[data-prompt="true"] { color: var(--ss-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ss-completed) 60%, transparent); }
+.ss-score[data-prompt="true"] .ss-gauge-track { stroke: var(--ss-completed-fg); }
+.ss-score[data-prompt="true"]:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ss-completed) 60%, transparent), 0 0 0 2px #171a21, 0 0 0 4px var(--ss-focus); }
+
+.ss-score-pop { width: 248px; padding: 10px 12px; overflow: visible; }
+.ss-score-pop, .ss-score-pop * { box-sizing: border-box; }
+.ss-sp-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 8px; }
+.ss-sp-head b { font: 600 10px/1 var(--ss-font); letter-spacing: .1em; text-transform: uppercase; color: var(--ss-text-dim); }
+.ss-sp-head span { font: 400 11px/1 var(--ss-font); color: var(--ss-text-dim); }
+.ss-sp-entry { display: flex; align-items: baseline; justify-content: center; gap: 4px; margin: 2px 0 8px; padding-left: 22px; }
+.ss-sp-input {
+  appearance: none; -webkit-appearance: none; width: 84px; height: 44px; margin: 0; padding: 0; text-align: center;
+  border: 0; border-radius: 4px; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px var(--ss-border);
+  color: #fff; font: 600 28px/44px var(--ss-font); font-variant-numeric: tabular-nums; outline: none;
+  user-select: text; -webkit-user-select: text; cursor: text;
+}
+.ss-sp-input::placeholder { color: var(--ss-text-dim); font-weight: 400; }
+.ss-sp-input:focus { box-shadow: inset 0 0 0 2px var(--ss-focus); }
+.ss-sp-input[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--ss-dropped); }
+.ss-sp-of { width: 18px; font: 400 13px/1 var(--ss-font); color: var(--ss-text-dim); }
+.ss-sp-range { position: relative; height: 18px; margin: 0 2px 8px; }
+.ss-sp-range input {
+  appearance: none; -webkit-appearance: none; position: absolute; inset: 0; width: 100%; height: 18px; margin: 0; padding: 0;
+  background: transparent; outline: none; cursor: pointer;
+}
+.ss-sp-range input::-webkit-slider-runnable-track {
+  height: 4px; margin-top: 7px; border-radius: 2px;
+  background: linear-gradient(to right, #c6d4df var(--p, 0%), rgba(255,255,255,.16) var(--p, 0%));
+}
+.ss-sp-range input::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.6);
+}
+.ss-sp-range input[data-unrated="true"]::-webkit-slider-thumb { opacity: 0; }
+.ss-sp-range input[data-unrated="true"]:focus-visible::-webkit-slider-thumb { opacity: 1; }
+.ss-sp-range input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--ss-surface), 0 0 0 4px var(--ss-focus); }
+.ss-sp-ticks {
+  position: absolute; left: 0; right: 0; top: 7px; height: 4px; pointer-events: none;
+  background: repeating-linear-gradient(to right, transparent 0, transparent calc(10% - 1px), rgba(0,0,0,.35) calc(10% - 1px), rgba(0,0,0,.35) 10%);
+}
+.ss-sp-presets {
+  display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 2px; border-radius: 4px;
+  background: rgba(0,0,0,.24); box-shadow: inset 0 0 0 1px var(--ss-border);
+}
+.ss-sp-presets button {
+  appearance: none; -webkit-appearance: none; min-width: 0; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 3px;
+  background: transparent; color: var(--ss-text-dim); cursor: pointer; outline: none;
+  font: 600 12px/1 var(--ss-font); font-variant-numeric: tabular-nums; text-transform: none; text-shadow: none;
+}
+.ss-sp-presets button:hover { background: var(--ss-surface-hover); color: var(--ss-text); }
+.ss-sp-presets button[aria-pressed="true"] { background: #3d4450; color: #fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.45); }
+.ss-sp-presets button:focus-visible { box-shadow: inset 0 0 0 2px var(--ss-focus); }
+.ss-sp-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px;
+  margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--ss-border);
+}
+.ss-sp-status { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; font: 400 12px/16px var(--ss-font); color: var(--ss-text-dim); }
+.ss-sp-status[data-tone="ok"] { color: var(--ss-completed-fg); }
+.ss-sp-status[data-tone="ok"]::before {
+  content: ""; flex: none; width: 4px; height: 8px; margin: 0 2px 2px 2px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.ss-sp-status[data-tone="err"] { color: var(--ss-dropped-fg); }
+.ss-sp-clear {
+  appearance: none; -webkit-appearance: none; flex: none; white-space: nowrap; height: 24px; margin: 0 -6px 0 0; padding: 0 6px;
+  border: 0; border-radius: 3px; background: transparent; color: var(--ss-text); cursor: pointer; outline: none;
+  font: 500 12px/1 var(--ss-font); text-transform: none; text-shadow: none;
+}
+.ss-sp-clear:hover { background: var(--ss-surface-hover); }
+.ss-sp-clear:disabled { opacity: .4; cursor: default; pointer-events: none; }
+.ss-sp-clear:focus-visible { box-shadow: inset 0 0 0 2px var(--ss-focus); }
+.ss-sp-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font: 400 12px/16px var(--ss-font); color: var(--ss-text-dim); }
+.ss-sp-problem .ss-sp-clear { margin: 0 0 0 -6px; color: var(--ss-focus); }
+
 /* ---------- menu ---------- */
 .ss-menu {
   position: absolute; z-index: 9999; top: calc(100% + 6px); left: 0; width: 248px; max-width: calc(100vw - 16px); max-height: 70vh; overflow: auto;
@@ -307,6 +391,15 @@
   font: 11px/1.45 Consolas, "Cascadia Mono", ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
   user-select: text; -webkit-user-select: text; cursor: text;
 }
+/* exportar: o nome do arquivo salvo, para achar na pasta ou anexar na conversa com a IA */
+.ss-export-file {
+  width: fit-content; max-width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 3px 8px; border-radius: 3px;
+  background: rgba(0,0,0,.28); border: 1px solid var(--ss-border); color: var(--ss-text);
+  font: 11px/16px Consolas, "Cascadia Mono", ui-monospace, monospace; overflow-wrap: anywhere;
+  user-select: text; -webkit-user-select: text; cursor: text;
+}
+
+.ss-export-warn { display: block; margin: 0 0 4px; color: var(--ss-on-hold-fg); }
 
 /* ---------- context menu (Status submenu) ---------- */
 /* Steam's menu is #3d4450 and inverts to #dcdedf on hover. Everything here follows

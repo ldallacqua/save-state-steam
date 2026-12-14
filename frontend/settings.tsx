@@ -43,6 +43,7 @@ import {
   summarize,
   type Tone,
 } from './diagnostics';
+import { canOpenFolder, exportGames, openFolder } from './export';
 import { getLibraryViewVersion, getRowArt, ROW_ART_MODES, RowArtMode, setRowArt, subscribeLibraryView } from './library-view';
 import { strings } from './localization';
 
@@ -153,6 +154,81 @@ function CollectionsSection() {
           </div>
         )}
       </div>
+    </Field>
+  );
+}
+
+// =====================================================================
+// Exportar lista de jogos: um CSV para mandar a uma IA. O resultado ocupa o lugar da descrição,
+// como a cópia do relatório no diagnóstico.
+// =====================================================================
+type ExportView =
+  | { kind: 'idle' | 'saving' | 'loading' | 'copied' | 'copy-failed' }
+  | { kind: 'saved'; path: string; file: string; folder: string; games: number; noScores: boolean }
+  | { kind: 'failed'; csv: string };
+
+/** Só o nome da pasta ("Downloads"): o caminho inteiro fica no title. */
+const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
+
+function ExportSection() {
+  const [view, setView] = useState<ExportView>({ kind: 'idle' });
+
+  const onSave = async () => {
+    setView({ kind: 'saving' });
+    const result = await exportGames();
+    if (result.status === 'saved') setView({ ...result, kind: 'saved' });
+    else if (result.status === 'failed') setView({ kind: 'failed', csv: result.csv });
+    else setView({ kind: 'loading' });
+  };
+
+  const onCopy = async (e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (view.kind !== 'failed') return;
+    const doc = e.currentTarget?.ownerDocument ?? document;
+    setView((await copyText(view.csv, doc)) ? { kind: 'copied' } : { kind: 'copy-failed' });
+  };
+
+  // role="status" fica sempre no mesmo elemento: leitores de tela anunciam só a frase nova.
+  const message =
+    view.kind === 'saved' ? text.csvSaved(view.games, folderName(view.folder))
+      : view.kind === 'failed' ? text.csvFailed
+        : view.kind === 'loading' ? text.csvLoading
+          : view.kind === 'copied' ? text.csvCopied
+            : view.kind === 'copy-failed' ? text.csvCopyFailed
+              : `${text.exportDescription} ${text.exportLeavesOut(isHidingAdult())}`;
+
+  const description = (
+    <div ref={styleRef}>
+      <div role="status">
+        {/* As notas ficaram de fora (arquivo de notas ilegível): vem antes, para não separar a frase do arquivo. */}
+        {view.kind === 'saved' && view.noScores && <span className="ss-export-warn">{text.csvNoScores}</span>}
+        {message}
+      </div>
+      {view.kind === 'saved' && (
+        <>
+          <div className="ss-export-file" title={view.path} onMouseDown={keepMouseSelection}>
+            {view.file}
+          </div>
+          {canOpenFolder() && (
+            <button type="button" className="ss-set-link" onClick={() => openFolder(view.folder)}>
+              {text.openFolder}
+            </button>
+          )}
+        </>
+      )}
+      {view.kind === 'failed' && (
+        <button type="button" className="ss-set-link" onClick={onCopy}>
+          {text.copyCsv}
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <Field label={text.exportList} childrenLayout="below" description={description}>
+      {/* inline: o CSS dos botões da Steam ganharia de uma classe nossa */}
+      <DialogButton style={{ width: '100%', minWidth: 0 }} disabled={view.kind === 'saving'} onClick={onSave}>
+        {view.kind === 'saving' ? text.savingCsv : text.saveCsv}
+      </DialogButton>
     </Field>
   );
 }
@@ -404,6 +480,7 @@ export function SettingsPanel() {
       <AutoPlaySection />
       <AutoHoldSection />
       <CollectionsSection />
+      <ExportSection />
       <RowArtSection />
       <AdultSection />
       <HideOnStartSection />

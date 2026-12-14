@@ -82,15 +82,77 @@
     },
     timing: configTiming,
   };
-  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown, pluginConfig, subscribePluginConfig };
+  // Código da Steam (webpackChunksteamui): o diagnóstico procura nos módulos um trecho de cada patch
+  // (frontend/patch-check.ts). Em #patches-missing e #settings-unpatched a Steam começa com o sp.js
+  // original, sem nenhum.
+  const PATCH_HOOKS = ['RowBadge', 'StatusPicker', 'ContextMenuItems', 'rowArtClass', 'gameRowHeight', 'CoverSizePicker', 'PanicButton', 'gameRowsChanged', 'NotificationMenu'];
+  const steamChunk = (ids, hookNames) => {
+    const modules = { 1: new Function('e', 't', 'n', 'return t().AppButtonsContainer') }; // eslint-disable-line no-new-func
+    hookNames.forEach((name, i) => {
+      modules[i + 2] = new Function('e', 't', 'n', `return (window.PLUGIN_LIST&&window.PLUGIN_LIST[n])?.SaveStateHooks?.${name}`); // eslint-disable-line no-new-func
+    });
+    return [ids, modules];
+  };
+  window.webpackChunksteamui = [steamChunk([3714], location.hash === '#patches-missing' || location.hash === '#settings-unpatched' ? [] : PATCH_HOOKS)];
+
+  // Backend Lua (backend/main.lua): as funções ---@ffi, com os argumentos na ordem.
+  // mode: ok · empty (o Lua devolveu "", não gravou) · reject (erro no Lua: o Millennium rejeita a promessa)
+  // Notas: scoresFile é o arquivo; scoresRead: ok · reject; scoresWrite: ok · false (não gravou) · reject.
+  // #test começa com uma nota no arquivo; #scores-locked e #settings-problems, com um arquivo estragado.
+  const SCORES_AT_START = {
+    test: JSON.stringify({ format: 'save-state-steam/scores', version: 1, scores: { 900003: { score: 77, at: 1765000000 } } }),
+    'scores-locked': '{"format":"save-state-steam/scores","scores":{"900003":{"sco',
+    'settings-problems': '{"format":"save-state-steam/scores","scores":{"900003":{"sco',
+  };
+  const backend = {
+    mode: 'ok', saved: [],
+    scoresFile: SCORES_AT_START[location.hash.slice(1)] ?? '', scoresRead: 'ok', scoresWrite: 'ok', scoreReads: 0, scoreWrites: 0,
+  };
+  const backendFunctions = {
+    save_games_csv: async (csv) => {
+      if (backend.mode === 'reject') throw new Error('Millennium Error: simulado');
+      if (backend.mode === 'empty') return '';
+      backend.saved.push(csv);
+      return 'C:\\Users\\Player\\Downloads\\save-state-games-2026-12-13.csv';
+    },
+    load_scores: async () => {
+      backend.scoreReads++;
+      if (backend.scoresRead === 'reject') throw new Error('Millennium Error: simulado');
+      // Como o Millennium: um retorno em texto que é JSON chega como objeto.
+      try {
+        return JSON.parse(backend.scoresFile);
+      } catch {
+        return backend.scoresFile;
+      }
+    },
+    save_scores: async (json) => {
+      if (backend.scoresWrite === 'reject') throw new Error('Millennium Error: simulado');
+      if (backend.scoresWrite === 'false') return false;
+      if (typeof json !== 'string') throw new Error('save_scores recebeu ' + typeof json);
+      await new Promise((r) => setTimeout(r, 5)); // gravar leva um tempo: as gravações não podem se cruzar
+      backend.scoresFile = json;
+      backend.scoreWrites++;
+      return true;
+    },
+  };
+  window.__backend = backend;
+  const ffi = (plugin, route) => (...args) => plugin === window.__PLUGIN_ID && backendFunctions[route]
+    ? backendFunctions[route](...args)
+    : Promise.reject(new Error(`function not found: ${route}`));
+  window.MILLENNIUM_API = { definePlugin: (fn) => fn, Field, Toggle, DialogButton, Dropdown, pluginConfig, subscribePluginConfig, ffi };
   window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = {}; // onde o Millennium guarda o painel de configurações
 
   // Versões fictícias para o relatório de diagnóstico (onde o Millennium e a Steam as publicam).
   const ENV = { millennium: '9.9.9-test', api: '1.1.2-test', steam: 1765000000, steamDate: 'Dec 1 2026', os: 'Windows 11' };
+  window.__openedFolders = [];
   window.PLUGIN_LIST = { core: { version: ENV.millennium } };
   window.MILLENNIUM_FRONTEND_LIB_VERSION = ENV.api;
   window.SteamClient = {
-    System: { GetSystemInfo: async () => ({ nSteamVersion: ENV.steam, sSteamBuildDate: ENV.steamDate, sOSName: ENV.os, sHostname: 'nao-deve-aparecer' }) },
+    System: {
+      GetSystemInfo: async () => ({ nSteamVersion: ENV.steam, sSteamBuildDate: ENV.steamDate, sOSName: ENV.os, sHostname: 'nao-deve-aparecer' }),
+      // Abrir a pasta do CSV: só anota o pedido.
+      OpenLocalDirectoryInSystemExplorer: (path) => window.__openedFolders.push(path),
+    },
   };
 
   // MobX, como na Steam (sp.js chama configure({enforceActions:"never"}))
@@ -142,6 +204,11 @@
       this.visible_in_game_list = true;
       this.m_setContentDescriptors = new Set(a.cd || []);
       this.rt_last_time_played = 0; // segundos; 0 = nunca aberto (os testes da pausa automática mudam)
+      // Só alguns jogos têm estes campos: o CSV deixa os outros em branco.
+      if (a.minutes !== undefined) this.minutes_playtime_forever = a.minutes;
+      if (a.released) this.rt_original_release_date = Date.parse(a.released + 'T00:00:00Z') / 1000;
+      if (a.metacritic) this.metacritic_score = a.metacritic;
+      if (a.installed !== undefined) this.local_per_client_data = { installed: a.installed };
     }
     BIsAppBlocked() {
       return parental.BIsAppBlocked(this.appid);
@@ -324,6 +391,33 @@
   const hooks = () => window.PLUGIN_LIST[window.__PLUGIN_ID].SaveStateHooks;
   const firstOf = (name) => [...byName(name).apps].find((id) => D.apps[id]);
   const sortedLibrary = () => Object.keys(D.apps).map(Number).sort((a, b) => D.apps[a].name.localeCompare(D.apps[b].name));
+  /** CSV (RFC 4180) → linhas de campos, para conferir o arquivo exportado. */
+  function parseCsv(text) {
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c !== '"') cell += c;
+        else if (text[i + 1] === '"') cell += text[++i];
+        else quoted = false;
+      } else if (c === '"') quoted = true;
+      else if (c === ',') {
+        row.push(cell);
+        cell = '';
+      } else if (c === '\r' && text[i + 1] === '\n') {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+        i++;
+      } else cell += c;
+    }
+    if (cell || row.length) rows.push([...row, cell]);
+    return rows;
+  }
 
   function mount(el) {
     const div = document.createElement('div');
@@ -532,7 +626,12 @@
     const mid = (r) => r.top + r.height / 2;
     check('seletor com a mesma altura dos botões da Steam', Math.abs(chipR.height - gearR.height) < 0.5, `${chipR.height} vs ${gearR.height}`);
     check('seletor centralizado com os botões da Steam', Math.abs(mid(chipR) - mid(gearR)) < 0.5, `${mid(chipR)} vs ${mid(gearR)}`);
-    check('espaço até a engrenagem igual ao dos botões da Steam (10px)', Math.abs(gearR.left - chipR.right - 10) < 0.5, String(gearR.left - chipR.right));
+    const scoreR = m.div.querySelector('.ss-score').getBoundingClientRect();
+    check('chip da nota com a mesma altura e no mesmo centro dos botões da Steam',
+      Math.abs(scoreR.height - gearR.height) < 0.5 && Math.abs(mid(scoreR) - mid(gearR)) < 0.5, `${scoreR.height}@${mid(scoreR)} vs ${gearR.height}@${mid(gearR)}`);
+    check('chip da nota logo depois do status (8px)', Math.abs(scoreR.left - chipR.right - 8) < 0.5, String(scoreR.left - chipR.right));
+    check('espaço até a engrenagem igual ao dos botões da Steam (10px)', Math.abs(gearR.left - scoreR.right - 10) < 0.5, String(gearR.left - scoreR.right));
+    check('chip da nota estreito (até 90px), para caber na barra do Jogar', scoreR.width <= 90, String(scoreR.width));
     m.unmount();
 
     // 2c) selo é um ícone (svg), sem texto, e o CSS da linha da Steam não apaga a cor dele
@@ -1541,6 +1640,306 @@
       delete window.StoreItemCache;
     }
 
+    // 20) exportar a lista de jogos: o CSV para mandar a uma IA, gravado pelo backend (simulado)
+    {
+      const backend = window.__backend;
+      const id = 900003; // tem horas, lançamento, nota e "instalado" na fixture
+      const before = { name: ov(id).display_name, last: ov(id).rt_last_time_played };
+      ov(id).display_name = '=Echo, the "Black" Water';
+      ov(id).rt_last_time_played = Math.floor(new Date(2026, 10, 30, 23, 30).getTime() / 1000);
+      backend.mode = 'ok';
+      backend.saved.length = 0;
+      window.__openedFolders.length = 0;
+
+      m = mount(settingsPanel().content);
+      await openDiag(m.div);
+      const field = () => fieldOf(m.div, 'Exportar lista de jogos');
+      const message = () => field()?.querySelector('[role="status"]')?.textContent ?? '';
+      const link = (label) => [...(field()?.querySelectorAll('.ss-set-link') ?? [])].find((b) => b.textContent === label);
+      const save = async () => {
+        field()?.querySelector('[data-dialog-button]')?.click();
+        await wait();
+      };
+      check('exportar: o card diz para que serve e o que fica de fora',
+        /Envie para uma IA/.test(message()) && message().endsWith('Jogos ocultos ficam de fora.'), message());
+      check('exportar: antes de usar, o diagnóstico mostra Não usado',
+        diagOf(m.div, 'Exportar CSV')?.tone === 'off' && diagOf(m.div, 'Exportar CSV').value === 'Não usado', JSON.stringify(diagOf(m.div, 'Exportar CSV')));
+
+      await save();
+      const csv = backend.saved[0] ?? '';
+      const rows = parseCsv(csv.replace(/^\uFEFF/, ''));
+      const header = rows[0] ?? [];
+      const col = (row, name) => row?.[header.indexOf(name)];
+      const rowOf = (appid) => rows.find((r) => col(r, 'appid') === String(appid));
+      check('exportar: UTF-8 com BOM, linhas CRLF e só as colunas que têm dados',
+        csv.startsWith('\uFEFFname,') && csv.endsWith('\r\n') && !/[^\r]\n/.test(csv) &&
+        header.join() === 'name,status,my_score,hours_played,last_played,collections,release_date,installed,metacritic,appid', header.join());
+      const r = rowOf(id);
+      check('exportar: nome com vírgula, aspas e = vira texto; status, horas, datas, instalado e nota',
+        !!r && col(r, 'name') === `'=Echo, the "Black" Water` && col(r, 'status') === statusOf(id).join(' + ') &&
+        col(r, 'hours_played') === '12.6' && col(r, 'last_played') === '2026-11-30' && col(r, 'release_date') === '2021-03-09' &&
+        col(r, 'installed') === 'yes' && col(r, 'metacritic') === '84' && col(r, 'my_score') === '77', JSON.stringify(r));
+      check('exportar: jogo nunca aberto fica sem data, e campos que a Steam não deu ficam vazios',
+        col(rowOf(900005), 'hours_played') === '0' && col(rowOf(900005), 'last_played') === '' &&
+        col(rowOf(900005), 'installed') === 'no' && col(rowOf(900001), 'hours_played') === '' && col(rowOf(900001), 'metacritic') === '',
+        JSON.stringify([rowOf(900005), rowOf(900001)]));
+      check('exportar: Favoritos aparece nas coleções do jogo',
+        (col(rowOf(900014), 'collections') ?? '').split('; ').includes('Favoritos'), JSON.stringify(rowOf(900014)));
+      const hiddenCol = byName('Ocultos');
+      const expected = window.appStore.allApps.filter((o) =>
+        (o.app_type === 1 || statusOf(o.appid).length) && o.visible_in_game_list && !hiddenCol.apps.has(o.appid) && !o.BIsAppBlocked());
+      check('exportar: uma linha por jogo visível na Biblioteca, sem os ocultos',
+        rows.length - 1 === expected.length && !rowOf(900015), `${rows.length - 1} de ${expected.length}`);
+      const order = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'PLAYED', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
+      const ranks = rows.slice(1).map((row) => {
+        const s = col(row, 'status');
+        return s ? Math.min(...s.split(' + ').map((n) => order.indexOf(n))) : order.length;
+      });
+      check('exportar: na ordem do menu Status, com os jogos sem status no fim',
+        ranks.every((x, i) => i === 0 || ranks[i - 1] <= x) && ranks.at(-1) === order.length, ranks.join());
+      check('exportar: a mensagem diz quantos jogos foram salvos, onde e o nome do arquivo',
+        message() === `${expected.length} jogos salvos em Downloads:` &&
+        field()?.querySelector('.ss-export-file')?.textContent === 'save-state-games-2026-12-13.csv', message());
+      link('Abrir a pasta')?.click();
+      check('exportar: Abrir a pasta pede à Steam a pasta do arquivo',
+        window.__openedFolders.join() === 'C:\\Users\\Player\\Downloads', window.__openedFolders.join());
+      check('exportar: o diagnóstico mostra Ativo depois de gravar', diagOf(m.div, 'Exportar CSV')?.tone === 'ok',
+        JSON.stringify(diagOf(m.div, 'Exportar CSV')));
+
+      // O backend não gravou: a mesma lista pode ir pela área de transferência.
+      backend.mode = 'empty';
+      await save();
+      check('exportar: se o arquivo não for salvo, a mensagem diz e oferece copiar',
+        message().startsWith('Não deu para salvar o arquivo.') && !!link('Copiar a lista') && !field()?.querySelector('.ss-export-file'), message());
+      const failed = diagOf(m.div, 'Exportar CSV');
+      check('exportar: o diagnóstico mostra o erro e aponta Copiar a lista',
+        failed?.tone === 'error' && failed.value === 'Com erro' && failed.hint.includes('Copiar a lista'), JSON.stringify(failed));
+      let copied = null;
+      stubClipboard(async (text) => { copied = text; });
+      link('Copiar a lista')?.click();
+      await wait();
+      check('exportar: Copiar a lista leva o mesmo CSV', copied === csv && message() === 'Lista copiada. Cole na conversa com a IA.',
+        `${message()} ${String(copied).slice(0, 40)}`);
+
+      // Erro no Lua: o Millennium rejeita a promessa. O relatório leva um código, sem o caminho.
+      backend.mode = 'reject';
+      await save();
+      copied = null;
+      copyButton(m.div)?.click();
+      await wait();
+      check('exportar: com erro no backend, o relatório leva só o código, sem caminho nem nomes',
+        message().startsWith('Não deu para salvar o arquivo.') && !!copied && copied.includes('Exportar CSV: Com erro (backend-error)') &&
+        !/Player|Downloads|save-state-games|Black/.test(copied), JSON.stringify(copied));
+      restoreClipboard();
+      m.unmount();
+
+      // Com o filtro ligado, os jogos adultos também ficam de fora.
+      backend.mode = 'ok';
+      m = mount(settingsPanel().content);
+      await wait(80);
+      fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]')?.click();
+      await wait();
+      check('exportar: com o filtro adulto ligado, o card avisa que os adultos ficam de fora',
+        message().endsWith('Jogos ocultos e adultos ficam de fora.'), message());
+      await save();
+      const adultRows = parseCsv((backend.saved.at(-1) ?? '').replace(/^\uFEFF/, ''));
+      const adultAppid = (row) => row[adultRows[0].indexOf('appid')];
+      const adultIds = Object.keys(D.apps).map(Number).filter((a) => (D.apps[a].cd || []).some((d) => d === 3 || d === 4));
+      check('exportar: com o filtro adulto ligado, os jogos adultos ficam fora do arquivo',
+        backend.saved.length === 2 && adultIds.length > 0 && !adultRows.some((row) => adultIds.includes(Number(adultAppid(row)))) &&
+        adultRows.some((row) => adultAppid(row) === '900007'), adultIds.join());
+      fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]')?.click();
+      await wait();
+      m.unmount();
+      ov(id).display_name = before.name;
+      ov(id).rt_last_time_played = before.last;
+    }
+
+    // 21) nota de 0 a 100: chip ao lado do status, gravada no arquivo do backend, no selo e no CSV
+    {
+      const backend = window.__backend;
+      const scored = 900003; // começa com 77 no arquivo (SCORES_AT_START)
+      const fileScores = () => {
+        try {
+          return JSON.parse(backend.scoresFile).scores ?? {};
+        } catch {
+          return null;
+        }
+      };
+      const typeInto = (input, value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const press = (k) => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+      const pop = () => document.querySelector('.ss-score-pop');
+      const input = () => pop()?.querySelector('.ss-sp-input');
+      const slider = () => pop()?.querySelector('input[type="range"]');
+      const msg = () => pop()?.querySelector('.ss-sp-status')?.textContent ?? '';
+      const preset = (n) => [...(pop()?.querySelectorAll('.ss-sp-presets button') ?? [])].find((b) => b.textContent === String(n));
+      const removeBtn = () => pop()?.querySelector('.ss-sp-clear');
+      const only = (name) => sortedLibrary().find((id) => id !== scored && statusOf(id).join() === name);
+
+      check('nota: o arquivo do backend é lido uma vez ao abrir a Steam', backend.scoreReads === 1, String(backend.scoreReads));
+      m = mount(h(H.StatusPicker, { overview: { appid: scored } }));
+      await wait();
+      let chip = m.div.querySelector('.ss-score');
+      check('nota: o chip mostra a nota do arquivo, com o anel', chip?.dataset.rated === 'true' && chip.textContent === '77' &&
+        !!chip.querySelector('.ss-gauge-arc') && chip.getAttribute('aria-label') === 'Nota: 77 de 100', chip?.outerHTML.slice(0, 240));
+      m.unmount();
+
+      for (const name of ['BACKLOG', 'TRASH']) {
+        const id = only(name);
+        m = mount(h(H.StatusPicker, { overview: { appid: id } }));
+        await wait();
+        chip = m.div.querySelector('.ss-score');
+        check(`nota: sem nota e em ${name}, o chip diz "Nota" com o anel tracejado, sem convite`,
+          !!id && chip?.dataset.rated === 'false' && !chip.dataset.prompt && chip.textContent === 'Nota' && !chip.querySelector('.ss-gauge-arc'),
+          `${id} ${chip?.outerHTML.slice(0, 200)}`);
+        m.unmount();
+      }
+
+      const done = only('COMPLETED');
+      m = mount(h(H.StatusPicker, { overview: { appid: done } }));
+      await wait();
+      chip = () => m.div.querySelector('.ss-score');
+      check('nota: jogo COMPLETED sem nota convida com "Dar nota"', chip()?.dataset.prompt === 'true' && chip().textContent === 'Dar nota', `${done} ${chip()?.outerHTML.slice(0, 200)}`);
+      check('nota: o convite nunca abre a janelinha sozinho', !pop());
+
+      chip().click();
+      await wait(120);
+      check('nota: abre a janelinha (portal no body) com o campo vazio e focado',
+        !!pop() && pop().parentElement === document.body && pop().getAttribute('role') === 'dialog' && document.activeElement === input() && input().value === '');
+      check('nota: avisa que ainda não tem nota; Remover nota desligado', msg() === 'Sem nota ainda' && removeBtn()?.disabled === true, msg());
+      check('nota: simulador da Steam pausado com a janelinha aberta', (window.__kb.kbPaused.get(window) ?? 0) === 1);
+      const popBox = pop().getBoundingClientRect();
+      const chipBox = chip().getBoundingClientRect();
+      check('nota: a janelinha abre logo abaixo do chip, alinhada pela direita',
+        Math.abs(popBox.top - chipBox.bottom - 6) < 1 && Math.abs(popBox.right - chipBox.right) < 1, `${popBox.top},${popBox.right} vs ${chipBox.bottom},${chipBox.right}`);
+
+      const writes0 = backend.scoreWrites;
+      typeInto(input(), '150');
+      await wait(500);
+      check('nota: acima de 100 marca o campo, avisa e não grava',
+        input().getAttribute('aria-invalid') === 'true' && msg() === 'Máximo: 100' && backend.scoreWrites === writes0, `${msg()} ${backend.scoreWrites}`);
+      typeInto(input(), '8a5');
+      check('nota: o campo só aceita dígitos', input().value === '85', input().value);
+      await wait(500);
+      check('nota: 400 ms depois de digitar, grava no arquivo e mostra Salva',
+        fileScores()?.[done]?.score === 85 && msg() === 'Nota salva' && chip().textContent === '85', `${backend.scoresFile.slice(0, 160)} ${msg()}`);
+      check('nota: o arquivo guarda quando a nota mudou e mantém as outras notas',
+        fileScores()[done].at > 1765000000 && fileScores()[scored]?.score === 77 && JSON.parse(backend.scoresFile).version === 1, backend.scoresFile.slice(0, 200));
+
+      preset(90).click();
+      await wait(50);
+      check('nota: nota pronta grava na hora e fica marcada',
+        fileScores()?.[done]?.score === 90 && preset(90).getAttribute('aria-pressed') === 'true' && input().value === '90', input().value);
+      slider().focus();
+      press('ArrowLeft');
+      await wait(20);
+      check('nota: seta no controle deslizante muda o número (mesmo com a Steam engolindo as setas)', input().value === '89', input().value);
+      await wait(500);
+      check('nota: e grava quando para de mexer', fileScores()?.[done]?.score === 89, backend.scoresFile.slice(0, 160));
+
+      input().focus();
+      typeInto(input(), '');
+      const writes1 = backend.scoreWrites;
+      preset(50).focus();
+      await wait(50);
+      check('nota: campo vazio ao sair volta para a nota salva, sem gravar',
+        input().value === '89' && fileScores()?.[done]?.score === 89 && backend.scoreWrites === writes1, `${input().value} ${backend.scoreWrites - writes1}`);
+
+      input().focus();
+      typeInto(input(), '0');
+      press('Enter');
+      await wait(50);
+      check('nota: Enter grava e fecha, com o foco de volta no chip',
+        !pop() && document.activeElement === chip() && fileScores()?.[done]?.score === 0, backend.scoresFile.slice(0, 160));
+      check('nota: 0 é uma nota: o chip mostra 0', chip().dataset.rated === 'true' && chip().textContent === '0', chip().outerHTML.slice(0, 200));
+      check('nota: simulador da Steam volta ao normal depois de fechar', !window.__kb.kbPaused.has(window));
+
+      chip().click();
+      await wait(120);
+      press('Escape');
+      await wait();
+      check('nota: Esc fecha, com o foco de volta no chip', !pop() && document.activeElement === chip());
+      chip().click();
+      await wait(120);
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await wait();
+      check('nota: clique fora fecha', !pop());
+
+      m.div.querySelector('.ss-chip:not(.ss-score)').click();
+      await wait();
+      [...document.querySelectorAll('.ss-menu-item')].find((b) => b.textContent.includes('PLAYING')).click();
+      await wait();
+      check('nota: trocar o status mantém a nota', statusOf(done).join() === 'PLAYING' && chip().textContent === '0' && fileScores()?.[done]?.score === 0,
+        `${statusOf(done).join()} ${chip().textContent}`);
+      const badge = mount(h(H.RowBadge, { item: { appid: done } }));
+      await wait();
+      check('nota: a dica do selo na lista mostra a nota', badge.div.querySelector('.ss-badge')?.title === 'PLAYING · Nota 0', badge.div.querySelector('.ss-badge')?.title);
+      badge.unmount();
+
+      chip().click();
+      await wait(120);
+      removeBtn().click();
+      await wait(50);
+      check('nota: Remover nota tira o jogo do arquivo',
+        !!fileScores() && !(done in fileScores()) && msg() === 'Nota removida' && input().value === '' && chip().dataset.rated === 'false', msg());
+      check('nota: depois de remover, o foco vai para o campo', document.activeElement === input());
+      press('Escape');
+      await wait();
+      check('nota: sem nota e em PLAYING, o chip volta a "Nota"', chip().textContent === 'Nota' && !chip().dataset.prompt, chip().textContent);
+
+      backend.scoresWrite = 'false';
+      chip().click();
+      await wait(120);
+      preset(70).click();
+      await wait(50);
+      check('nota: se o backend não gravar, a janelinha avisa', msg() === 'Não deu para salvar' && pop().querySelector('.ss-sp-status').dataset.tone === 'err', msg());
+      let s = mount(settingsPanel().content);
+      await openDiag(s.div);
+      const notSaved = diagOf(s.div, 'Notas');
+      check('nota: o diagnóstico mostra a gravação que falhou', notSaved?.tone === 'error' && /não foi salva/.test(notSaved.hint), JSON.stringify(notSaved));
+      s.unmount();
+      backend.scoresWrite = 'ok';
+      preset(80).click();
+      await wait(50);
+      check('nota: a mudança seguinte grava tudo de novo', fileScores()?.[done]?.score === 80 && msg() === 'Nota salva', msg());
+      preset(60).click();
+      preset(100).click();
+      preset(90).click();
+      await wait(80);
+      check('nota: cliques seguidos não se cruzam: o arquivo fica com a última nota', fileScores()?.[done]?.score === 90, backend.scoresFile.slice(0, 160));
+      press('Escape');
+      await wait();
+      m.unmount();
+
+      s = mount(settingsPanel().content);
+      await wait(); // o relatório espera as versões do Millennium e da Steam
+      await openDiag(s.div);
+      check('nota: o diagnóstico mostra Ativo', diagOf(s.div, 'Notas')?.tone === 'ok', JSON.stringify(diagOf(s.div, 'Notas')));
+      let copied = null;
+      stubClipboard(async (text) => {
+        copied = text;
+      });
+      copyButton(s.div)?.click();
+      await wait();
+      const scoresLine = String(copied).split('\n').find((l) => l.includes('Notas:')) ?? '';
+      check('nota: o relatório leva só a quantidade de notas', scoresLine.endsWith('Notas: Ativo (scores=2)') && !/\b(77|90)\b/.test(scoresLine), scoresLine || String(copied).slice(0, 300));
+      restoreClipboard();
+      backend.mode = 'ok';
+      fieldOf(s.div, 'Exportar lista de jogos')?.querySelector('[data-dialog-button]')?.click();
+      await wait();
+      const rows = parseCsv((backend.saved.at(-1) ?? '').replace(/^\uFEFF/, ''));
+      const col = (row, name) => row?.[rows[0].indexOf(name)];
+      const rowOf = (appid) => rows.find((r) => col(r, 'appid') === String(appid));
+      check('nota: o CSV tem my_score logo depois do status', rows[0][2] === 'my_score', rows[0].join());
+      check('nota: no CSV, a nota de cada jogo e vazio para quem não tem',
+        col(rowOf(done), 'my_score') === '90' && col(rowOf(scored), 'my_score') === '77' && col(rowOf(only('BACKLOG')), 'my_score') === '',
+        JSON.stringify([rowOf(done), rowOf(scored)]));
+      s.unmount();
+    }
+
     out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
     document.title = fails === 0 ? 'PASS' : 'FAIL';
     document.getElementById('results').textContent = out.join('\n');
@@ -1715,11 +2114,149 @@
     document.getElementById('results').textContent = out.join('\n');
   }
 
+  // Arquivo de notas estragado (modo scores-locked): a edição fica travada e nada é gravado por cima.
+  async function runScoreLockTests() {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    const H = hooks();
+    const backend = window.__backend;
+    await wait(300);
+    check('arquivo estragado: lido uma vez, sem tentar de novo à toa', backend.scoreReads === 1, String(backend.scoreReads));
+    const m = mount(h(H.StatusPicker, { overview: { appid: 900003 } }));
+    await wait();
+    const chip = () => m.div.querySelector('.ss-score');
+    const pop = () => document.querySelector('.ss-score-pop');
+    const problem = () => pop()?.querySelector('.ss-sp-problem')?.textContent ?? '';
+    check('arquivo estragado: o chip aparece sem nota', chip()?.dataset.rated === 'false', chip()?.outerHTML.slice(0, 200));
+    chip().click();
+    await wait(150);
+    check('arquivo estragado: a janelinha explica e oferece tentar de novo, sem campo para editar',
+      /Não deu para ler o arquivo de notas/.test(problem()) && !pop()?.querySelector('input') && /Tentar de novo/.test(problem()), problem());
+    check('arquivo estragado: abrir a janelinha tenta ler de novo', backend.scoreReads === 2, String(backend.scoreReads));
+
+    backend.scoresFile = JSON.stringify({ format: 'save-state-steam/scores', version: 2, scores: {} });
+    [...pop().querySelectorAll('button')].find((b) => b.textContent === 'Tentar de novo')?.click();
+    await wait(80);
+    check('arquivo de versão mais nova: pede para atualizar o plugin', /versão mais nova/.test(problem()), problem());
+
+    const s = mount(settingsPanel().content);
+    await openDiag(s.div);
+    const d = diagOf(s.div, 'Notas');
+    check('arquivo estragado: o diagnóstico mostra o erro', d?.tone === 'error' && /versão mais nova/.test(d.hint), JSON.stringify(d));
+    fieldOf(s.div, 'Exportar lista de jogos')?.querySelector('[data-dialog-button]')?.click();
+    await wait(80);
+    const status = fieldOf(s.div, 'Exportar lista de jogos')?.querySelector('[role="status"]')?.textContent ?? '';
+    const header = (backend.saved.at(-1) ?? '').replace(/^\uFEFF/, '').split('\r\n')[0];
+    check('arquivo estragado: o CSV sai sem a coluna de notas, e o card avisa', !header.includes('my_score') && /^As notas não entraram/.test(status), `${header} | ${status}`);
+    s.unmount();
+
+    backend.scoresFile = JSON.stringify({ format: 'save-state-steam/scores', version: 1, scores: { 900003: { score: 64, at: 1765000000 } } });
+    [...pop().querySelectorAll('button')].find((b) => b.textContent === 'Tentar de novo')?.click();
+    await wait(150);
+    const input = pop()?.querySelector('.ss-sp-input');
+    check('Tentar de novo: com o arquivo bom, a janelinha mostra a nota e o campo focado',
+      input?.value === '64' && document.activeElement === input && chip().textContent === '64', `${input?.value} ${chip()?.textContent}`);
+    check('nada foi gravado enquanto o arquivo estava ilegível', backend.scoreWrites === 0, String(backend.scoreWrites));
+    [...pop().querySelectorAll('.ss-sp-presets button')].find((b) => b.textContent === '70')?.click();
+    await wait(80);
+    check('depois de ler, gravar volta a funcionar', JSON.parse(backend.scoresFile).scores['900003'].score === 70 && backend.scoreWrites === 1, backend.scoresFile.slice(0, 120));
+    m.unmount();
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
+  // A Steam abriu sem os patches (#patches-missing): o diagnóstico acusa em vez de ficar em "Aguardando".
+  // Depois a Steam "carrega" mais código: primeiro sem dois patches, depois com todos.
+  async function runPatchTests() {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    localStorage.setItem('save-state-steam:row-art', JSON.stringify('banner'));
+    const surfaces = ['Selo na lista', 'Seletor do jogo', 'Menu Status', 'Tamanho das capas', 'Botão de pânico', 'Imagens na lista'];
+    const show = async () => {
+      const s = mount(settingsPanel().content);
+      await wait(); // o relatório espera as versões do Millennium e da Steam
+      await openDiag(s.div);
+      return s;
+    };
+
+    let s = await show();
+    const row = diagOf(s.div, 'Patches na Steam');
+    check('sem patches: a linha Patches na Steam mostra o erro e o que fazer',
+      row?.tone === 'error' && row.value === 'Não aplicados' && /abriu sem as mudanças da extensão/.test(row.hint) && /Steam → Sair/.test(row.hint), JSON.stringify(row));
+    const first = s.div.querySelector('.ss-diag-row .ss-diag-label')?.textContent;
+    check('sem patches: é a primeira linha do diagnóstico', first === 'Patches na Steam', first);
+    const rows = surfaces.map((label) => [label, diagOf(s.div, label)]);
+    check('sem patches: as partes que dependem deles mostram Não aplicado, não Aguardando',
+      rows.every(([, d]) => d?.tone === 'error' && d.value === 'Não aplicado'), JSON.stringify(rows));
+    check('sem patches: o resumo acusa problema e abre os detalhes sozinho', diagOf(s.div, 'Diagnóstico')?.tone === 'error' && diagToggle(s.div)?.getAttribute('aria-expanded') === 'true', JSON.stringify(diagOf(s.div, 'Diagnóstico')));
+    check('sem patches: o atalho (que não depende de patch) continua normal', diagOf(s.div, 'Atalho Ctrl+Shift+A')?.value !== 'Não aplicado', JSON.stringify(diagOf(s.div, 'Atalho Ctrl+Shift+A')));
+    let copied = null;
+    stubClipboard(async (text) => {
+      copied = text;
+    });
+    copyButton(s.div)?.click();
+    await wait();
+    const lines = String(copied).split('\n');
+    check('sem patches: o relatório diz quais faltam', lines.includes('! Patches na Steam: Não aplicados (0/9 missing=1,2,3,4,5,6,7,8,9)'), lines.find((l) => l.includes('Patches')) ?? String(copied).slice(0, 200));
+    check('sem patches: o relatório diz qual patch falta a cada parte', lines.includes('! Seletor do jogo: Não aplicado (patch 2)') && lines.includes('! Imagens na lista: Não aplicado (patch 1,4,5,8)'),
+      lines.filter((l) => /Seletor|Imagens/.test(l)).join(' | '));
+    restoreClipboard();
+    s.unmount();
+
+    // A Steam muda: tudo encaixa menos o tamanho das capas (6) e o sino (9).
+    window.webpackChunksteamui.push(steamChunk([4000], PATCH_HOOKS.filter((n) => n !== 'CoverSizePicker' && n !== 'NotificationMenu')));
+    s = await show();
+    const partial = diagOf(s.div, 'Patches na Steam');
+    check('Steam mudou: a linha mostra quantos entraram e pede atualização da extensão',
+      partial?.tone === 'error' && partial.value === '7 de 9' && /Esta versão da Steam mudou/.test(partial.hint), JSON.stringify(partial));
+    check('Steam mudou: só o tamanho das capas fica Não aplicado',
+      diagOf(s.div, 'Tamanho das capas')?.value === 'Não aplicado' && diagOf(s.div, 'Seletor do jogo')?.value === 'Aguardando', `${diagOf(s.div, 'Tamanho das capas')?.value} | ${diagOf(s.div, 'Seletor do jogo')?.value}`);
+    s.unmount();
+
+    // Uma parte que a Steam chamou conta como ativa, mesmo sem achar o trecho dela.
+    const H = hooks();
+    mount(h(H.CoverSizePicker, {})).unmount();
+    s = await show();
+    const called = diagOf(s.div, 'Tamanho das capas');
+    check('parte já chamada pela Steam deixa de ser Não aplicado', called && called.value !== 'Não aplicado' && called.tone !== 'waiting', JSON.stringify(called));
+    s.unmount();
+
+    window.webpackChunksteamui.push(steamChunk([4001], ['CoverSizePicker', 'NotificationMenu']));
+    s = await show();
+    const ok = diagOf(s.div, 'Patches na Steam');
+    check('com todos os patches: Ativo, sem dica', ok?.tone === 'ok' && ok.value === 'Ativo' && !ok.hint, JSON.stringify(ok));
+    check('com todos os patches: as partes voltam a Aguardando até a Steam desenhar', diagOf(s.div, 'Seletor do jogo')?.value === 'Aguardando', JSON.stringify(diagOf(s.div, 'Seletor do jogo')));
+    s.unmount();
+
+    // Sem o código da Steam (outro formato de módulos), não dá para afirmar nada.
+    const saved = window.webpackChunksteamui;
+    delete window.webpackChunksteamui;
+    s = await show();
+    check('sem webpackChunksteamui: depois de achar todos, o resultado fica guardado', diagOf(s.div, 'Patches na Steam')?.tone === 'ok', JSON.stringify(diagOf(s.div, 'Patches na Steam')));
+    s.unmount();
+    window.webpackChunksteamui = saved;
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
   // Painel de configurações em quatro estados, dentro de uma imitação do drawer do Millennium (harness.css).
   //   settings-fresh: Steam acabou de abrir (diagnóstico recolhido)
-  //   settings: tudo funcionando, com os detalhes e a lista de jogos adultos abertos
-  //   settings-problems: erro no selo, menu sem peças, coleção travada e um jogo em dois status
+  //   settings: tudo funcionando, com os detalhes, a lista de jogos adultos abertos e o CSV salvo
+  //   settings-problems: erro no selo, menu sem peças, coleção travada, um jogo em dois status e o CSV sem gravar
   //   settings-copy-failed: cópia negada, relatório para copiar à mão
+  //   settings-unpatched: a Steam abriu sem os patches (nada inserido por eles foi desenhado)
   async function renderSettings(mode) {
     document.getElementById('results').remove();
     const H = hooks();
@@ -1729,7 +2266,7 @@
       byName('BACKLOG').m_setAddedManually.add(appid);
       byName('BACKLOG').UpdateAllApps();
     }
-    if (mode !== 'settings-fresh') {
+    if (mode !== 'settings-fresh' && mode !== 'settings-unpatched') {
       // O que a Steam desenha antes de o usuário abrir as configurações.
       const seen = mount(hs(R.Fragment, {
         children: [
@@ -1767,6 +2304,13 @@
       adultField?.querySelector('.ss-set-link')?.click();
       await wait(80);
     }
+    if (mode === 'settings' || mode === 'settings-problems') {
+      // CSV exportado: gravado (settings) ou o backend não gravou (settings-problems)
+      window.__backend.mode = mode === 'settings' ? 'ok' : 'empty';
+      const exportField = fieldOf(document.body, 'Exportar lista de jogos') ?? fieldOf(document.body, 'Export game list');
+      exportField?.querySelector('[data-dialog-button]')?.click();
+      await wait(80);
+    }
     if (mode === 'settings-copy-failed') {
       stubClipboard(null);
       document.execCommand = () => false;
@@ -1780,6 +2324,8 @@
     const mode = location.hash.slice(1) || 'test';
     setTimeout(() => {
       if (mode === 'test') runTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else if (mode === 'patches-missing') runPatchTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else if (mode === 'scores-locked') runScoreLockTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('start-hidden')) runStartTests(mode).catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('settings')) renderSettings(mode);
       else if (mode === 'context') renderContextMenu();

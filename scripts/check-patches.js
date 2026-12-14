@@ -30,9 +30,23 @@ for (const t of tokens) {
   }
 }
 
-// RE2 usa \1 na substituição; em JS é $1.
-const toJsReplace = (s) => s.replace(/\$/g, '$$$$').replace(/\\(\d)/g, '$$$1');
+// O Millennium aplica os patches com o crate regex do Rust: \1 vira $1, e o Rust lê o nome do grupo
+// mais longo possível. "$1SaveState" é o grupo chamado "1SaveState" (não existe: vira texto vazio),
+// não o grupo 1 seguido de "SaveState", como no JavaScript. Aplicamos a mesma regra aqui, para um
+// patch assim quebrar nesta checagem e não dentro da Steam (que descarta todos os patches do arquivo).
 const SELF = 'window.PLUGIN_LIST[' + JSON.stringify(pluginId()) + ']';
+const AMBIGUOUS = /\\\d[\w]/;
+function rustReplace(text, re, replacement) {
+  const template = replacement.replace(/\\(\d)/g, '$$$1');
+  return text.replace(re, (...args) => {
+    const groups = args.slice(1, -2);
+    return template.replace(/\$(?:\$|\{([^}]*)\}|([_0-9A-Za-z]+))/g, (whole, braced, bare) => {
+      if (whole === '$$') return '$';
+      const name = braced ?? bare;
+      return /^\d+$/.test(name) ? groups[Number(name) - 1] ?? '' : '';
+    });
+  });
+}
 
 const files = fs.readdirSync(uiDir).filter((f) => f.endsWith('.js'));
 let ok = true;
@@ -59,7 +73,11 @@ patches.forEach((p, i) => {
   let captured = m[0][0];
   for (const t of p.transforms) {
     const before = captured;
-    captured = captured.replace(new RegExp(t.match), toJsReplace(t.replace).split('#{{self}}').join(SELF));
+    if (AMBIGUOUS.test(t.replace)) {
+      ok = false;
+      console.log(`✗ ${label}: "${t.replace.match(AMBIGUOUS)[0]}" na substituição: no Rust, um grupo seguido de letra, número ou _ vira outro nome de grupo. Mude o texto para o grupo terminar antes.`);
+    }
+    captured = rustReplace(captured, new RegExp(t.match), t.replace.split('#{{self}}').join(SELF));
     if (captured === before) {
       ok = false;
       console.log(`✗ ${label}: match não encontrou nada dentro do trecho do find`);
@@ -84,6 +102,38 @@ for (const [f, src] of patchedFiles) {
   } finally {
     fs.unlinkSync(tmp);
     fs.rmdirSync(tempDir);
+  }
+}
+
+// --- o diagnóstico enxerga cada patch? ---
+// frontend/patch-check.ts procura um marcador por patch no código das funções dos módulos da Steam
+// (webpackChunksteamui). Aqui o arquivo com patches roda numa sandbox sem Node (só define os módulos;
+// nenhum deles é executado) e a mesma busca é feita, para o diagnóstico não acusar falta à toa.
+const checkSource = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'patch-check.ts'), 'utf8');
+const markers = [...checkSource.matchAll(/\{ patch: (\d+), parts: \[[^\]]*\], marker: '([^']+)' \}/g)].map((m) => ({ patch: Number(m[1]), marker: m[2] }));
+if (markers.length !== patches.length) {
+  ok = false;
+  console.log(`✗ frontend/patch-check.ts tem ${markers.length} marcadores para ${patches.length} patches`);
+}
+const vm = require('vm');
+const sources = [];
+for (const [f, src] of patchedFiles) {
+  const sandbox = { self: {} };
+  try {
+    vm.runInNewContext(src, sandbox, { timeout: 20000, filename: f });
+    for (const chunk of sandbox.self.webpackChunksteamui ?? []) {
+      for (const factory of Object.values(chunk?.[1] ?? {})) if (typeof factory === 'function') sources.push(Function.prototype.toString.call(factory));
+    }
+  } catch (e) {
+    ok = false;
+    console.log(`✗ ${f}: não deu para carregar os módulos para checar os marcadores: ${String(e).slice(0, 200)}`);
+  }
+}
+if (sources.length) {
+  for (const { patch, marker } of markers) {
+    const seen = sources.some((s) => s.includes(marker));
+    if (!seen) ok = false;
+    console.log(`${seen ? '✓' : '✗'} diagnóstico: patch ${patch} visível nos módulos da Steam (${marker})`);
   }
 }
 

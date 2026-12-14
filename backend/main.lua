@@ -1,10 +1,13 @@
 -- Save State for Steam — backend
--- Só existe para (1) avisar o Millennium que o plugin carregou e
--- (2) declarar os patches que encaixam nossos componentes React na UI da Steam.
--- Toda a lógica de coleções roda no frontend (SharedJSContext).
+-- Existe para (1) avisar o Millennium que o plugin carregou, (2) declarar os patches que encaixam
+-- nossos componentes React na UI da Steam, (3) esconder os jogos adultos ao abrir a Steam,
+-- (4) gravar o CSV da lista de jogos e (5) guardar as notas dos jogos. Toda a lógica de coleções
+-- roda no frontend (SharedJSContext).
 
 local logger     = require("logger")
 local millennium = require("millennium")
+local fs         = require("fs")
+local utils      = require("utils")
 
 -- Arquivo JS da Steam onde ficam a lista de jogos e a barra do botão Jogar.
 -- Hoje é "sp.js"; "chunk~xxxx.js" cobre o nome usado em versões anteriores.
@@ -148,7 +151,9 @@ local function get_patches()
             transforms = {
                 {
                     match   = [=[function ([\w$]+)\(([\w$]+)\)\{const(\{popupRef:[\w$]+,onVisibleCallback:[\w$]+\}=[\w$]+),([\w$]+)=(\(0,[\w$]+\.[\w$]+\)\(\)),(\[[\w$]+,[\w$]+\]=([\w$]+)\.useState\(!1\))]=],
-                    replace = [=[function \1(\2){const groups=\5,Filter=(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.NotificationMenu;return \7.createElement(Filter??\1SaveState,{...\2,ssMenu:\1SaveState,ssGroups:groups})}function \1SaveState(\2){const\3,\4=\2.ssGroups,\6]=],
+                    -- O Millennium substitui com o regex do Rust: "\1S..." seria o grupo "1S...", não o 1.
+                    -- Por isso o nome é SaveState_\1: depois de cada grupo vem "(", "," ou ".".
+                    replace = [=[function \1(\2){const groups=\5,Filter=(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.NotificationMenu;return \7.createElement(Filter??SaveState_\1,{...\2,ssMenu:SaveState_\1,ssGroups:groups})}function SaveState_\1(\2){const\3,\4=\2.ssGroups,\6]=],
                 },
             },
         },
@@ -171,6 +176,87 @@ local function hide_adult_on_start()
     if not ok then
         logger:warn("Save State for Steam: não deu para esconder os jogos adultos ao abrir: " .. tostring(err))
     end
+end
+
+-- "Exportar lista de jogos" (configurações da extensão): o frontend monta o CSV e chama esta função
+-- (callable "save_games_csv"), porque a Biblioteca da Steam não baixa arquivos. Grava na pasta
+-- Downloads do usuário (Documentos ou a pasta do usuário, se ela não existir). O nome do arquivo sai
+-- daqui, com a data de hoje, e nunca do frontend: quem chamar só escolhe o conteúdo de um .csv.
+-- Devolve o caminho gravado, ou "" se não deu.
+local EXPORT_MAX_BYTES = 32 * 1024 * 1024
+
+local function export_folder()
+    local home = utils.getenv("USERPROFILE") or utils.getenv("HOME")
+    if not home or home == "" then return nil end
+    for _, name in ipairs({ "Downloads", "Documents" }) do
+        local dir = fs.join(home, name)
+        if fs.is_directory(dir) then return dir end
+    end
+    return home
+end
+
+---@ffi
+---@param csv string
+---@return string path
+function save_games_csv(csv)
+    local ok, result = pcall(function()
+        if type(csv) ~= "string" or csv == "" or #csv > EXPORT_MAX_BYTES then error("conteúdo inválido") end
+        local dir = export_folder()
+        if not dir then error("pasta do usuário desconhecida") end
+        local path = fs.join(dir, "save-state-games-" .. os.date("%Y-%m-%d") .. ".csv")
+        local done, why = utils.write_file(path, csv)
+        if not done then error(why or "write_file falhou") end
+        return path
+    end)
+    if ok then
+        logger:info("Save State for Steam: lista de jogos exportada")
+        return result
+    end
+    logger:warn("Save State for Steam: não deu para exportar a lista de jogos: " .. tostring(result))
+    return ""
+end
+
+-- Notas de 0 a 100 (chip "Nota" na página do jogo): ficam em
+-- <Steam>/millennium/config/save-state-steam/scores.json, fora do perfil do navegador da Steam,
+-- que pode ser apagado junto com o cache. O frontend lê ao carregar e grava o arquivo inteiro a cada
+-- mudança. Ler com erro é diferente de não ter arquivo: o frontend trava a edição para não sobrescrever.
+local SCORES_MAX_BYTES = 8 * 1024 * 1024
+
+local function scores_path()
+    return fs.join(millennium.steam_path(), "millennium", "config", "save-state-steam", "scores.json")
+end
+
+---@ffi
+---@return string json
+function load_scores()
+    local path = scores_path()
+    if not fs.exists(path) then return "" end -- primeiro uso
+    local text, why = utils.read_file(path)
+    if not text then error("não deu para ler as notas: " .. tostring(why)) end
+    return text
+end
+
+---@ffi
+---@param json string
+---@return boolean ok
+function save_scores(json)
+    local ok, err = pcall(function()
+        if type(json) ~= "string" or json:sub(1, 1) ~= "{" or #json > SCORES_MAX_BYTES then error("conteúdo inválido") end
+        local path = scores_path()
+        local dir = fs.parent_path(path)
+        if not fs.exists(dir) then fs.create_directories(dir) end
+        -- Grava ao lado e troca: uma falha no meio não deixa o arquivo pela metade.
+        local tmp = path .. ".tmp"
+        local done, why = utils.write_file(tmp, json)
+        if not done then error(why or "write_file falhou") end
+        if not fs.rename(tmp, path) then
+            local direct, why2 = utils.write_file(path, json)
+            fs.remove(tmp)
+            if not direct then error(why2 or "não deu para trocar o arquivo") end
+        end
+    end)
+    if not ok then logger:warn("Save State for Steam: não deu para salvar as notas: " .. tostring(err)) end
+    return ok
 end
 
 local function on_load()
