@@ -383,7 +383,7 @@
   window.__ui = ui;
 
   // ---------- utilitários ----------
-  const STATUS_NAMES = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'PLAYED', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
+  const STATUS_NAMES = ['PLAYING', 'ON HOLD', 'UP NEXT', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'PLAYED', 'COMPLETED', 'RETIRED', 'DROPPED', 'IGNORED'];
   const byName = (n) => cols.find((c) => c.m_strName === n);
   const statusOf = (id) => cols.filter((c) => c instanceof StaticCollection && STATUS_NAMES.includes(c.m_strName) && c.apps.has(id)).map((c) => c.m_strName);
   const ov = (id) => window.appStore.GetAppOverviewByAppID(id);
@@ -692,7 +692,7 @@
     let menu = document.querySelector('.ss-menu');
     check('menu abre (via portal no body)', !!menu && menu.parentElement === document.body);
     const items = [...document.querySelectorAll('.ss-menu-item')].map((b) => b.querySelector('.ss-menu-label').textContent);
-    check('menu lista os 10 status na ordem + "Sem status"', JSON.stringify(items) === JSON.stringify([...STATUS_NAMES, 'Sem status']), items.join(', '));
+    check('menu lista os 11 status na ordem + "Sem status"', JSON.stringify(items) === JSON.stringify([...STATUS_NAMES, 'Sem status']), items.join(', '));
     check('item atual vem marcado', document.querySelector('.ss-menu-item[aria-checked="true"] .ss-menu-label')?.textContent === 'COMPLETED');
     [...document.querySelectorAll('.ss-menu-item')].find((b) => b.textContent.includes('PLAYING')).click();
     await wait();
@@ -739,7 +739,7 @@
     // 7) conflito (exclusivo desligado) → selo "!" e seletor resolve
     localStorage.setItem('save-state-steam:enforce-exclusive', 'false');
     byName('BACKLOG').AsDragDropCollection().AddApps([ov(backlogId)]);
-    byName('TRASH').AsDragDropCollection().AddApps([ov(backlogId)]);
+    byName('IGNORED').AsDragDropCollection().AddApps([ov(backlogId)]);
     await wait();
     check('com exclusivo desligado, o jogo fica em 2', statusOf(backlogId).length === 2, statusOf(backlogId).join('+'));
     m = mount(h(H.RowBadge, { item: { appid: backlogId } }));
@@ -799,6 +799,22 @@
     check('voltar o nome volta o visual de MAYBE', bb && bb.status === 'maybe', JSON.stringify(bb));
     bb = badgeOf(firstOf('PLAYED'));
     check('PLAYED é reconhecido com visual próprio (PD)', bb && bb.status === 'played' && bb.code === 'PD', JSON.stringify(bb));
+    bb = badgeOf(firstOf('UP NEXT'));
+    check('UP NEXT é reconhecido com visual próprio (UN)', bb && bb.status === 'up-next' && bb.code === 'UN', JSON.stringify(bb));
+
+    // 9b) TRASH é o nome antigo de IGNORED: os dois são status, cada um com seu visual, e renomear não perde nada
+    const ignored = byName('IGNORED');
+    const ignoredApp = firstOf('IGNORED');
+    bb = badgeOf(ignoredApp);
+    check('IGNORED é reconhecido com visual próprio (IG)', bb && bb.status === 'ignored' && bb.code === 'IG', JSON.stringify(bb));
+    ignored.m_strName = 'TRASH';
+    await wait(1700);
+    bb = badgeOf(ignoredApp);
+    check('o nome antigo TRASH continua status, com o visual da lixeira (TR)', bb && bb.status === 'trash' && bb.code === 'TR', JSON.stringify(bb));
+    ignored.m_strName = 'IGNORED';
+    await wait(1700);
+    bb = badgeOf(ignoredApp);
+    check('renomear TRASH → IGNORED mantém o jogo e troca o visual', bb && bb.status === 'ignored' && statusOf(ignoredApp).join() === 'IGNORED', JSON.stringify(bb));
 
     // 10) apagar uma coleção de status: some do menu e os jogos ficam sem selo
     const retired = byName('RETIRED');
@@ -904,8 +920,8 @@
     await wait();
     const guide = m.div.querySelector('.ss-guide');
     const guideNames = [...(guide?.querySelectorAll('.ss-guide-row strong') ?? [])].map((s) => s.textContent).join();
-    check('sugestão de uso lista os 8 status recomendados com ícone e diz que é só uma sugestão',
-      guideNames === 'PLAYING,ON HOLD,BACKLOG,MAYBE,PLAYED,COMPLETED,DROPPED,TRASH' && [...guide.querySelectorAll('.ss-guide-row')].every((r) => r.querySelector('svg')) &&
+    check('sugestão de uso lista os 9 status recomendados com ícone e diz que é só uma sugestão',
+      guideNames === 'PLAYING,ON HOLD,UP NEXT,BACKLOG,MAYBE,PLAYED,COMPLETED,DROPPED,IGNORED' && [...guide.querySelectorAll('.ss-guide-row')].every((r) => r.querySelector('svg')) &&
       guide.textContent.includes('Uma sugestão para começar') && guideLink()?.textContent === 'Ocultar a sugestão', guideNames);
     guideLink()?.click();
     await wait();
@@ -1047,12 +1063,13 @@
       const [gn, gs] = sortedLibrary().filter((id) => statusOf(id).length === 0);
       const gb = single('BACKLOG');
       const gh = single('ON HOLD');
-      const gt = single('TRASH');
+      const gt = single('IGNORED');
+      const gu = single('UP NEXT');
       const gd = single('COMPLETED');
       const gPlayed = single('PLAYED');
       const gp = single('PLAYING');
       const gk = single('MAYBE');
-      const opened = [gb, gh, gt, gd, gPlayed, gp, gn, gs, gk];
+      const opened = [gb, gh, gt, gu, gd, gPlayed, gp, gn, gs, gk];
       const original = new Map(sortedLibrary().map((id) => [id, statusOf(id)]));
       const untouched = () => [...original].every(([id, names]) => opened.includes(id) || statusOf(id).join('+') === names.join('+'));
       // gk em conflito (MAYBE e BACKLOG, como depois de uma sincronização) e gs é um programa, não um jogo
@@ -1089,13 +1106,13 @@
 
       open(...opened);
       await recheck();
-      check('abrir um jogo de BACKLOG, ON HOLD, TRASH ou sem status leva para PLAYING',
-        [gb, gh, gt, gn].every((id) => statusOf(id).join() === 'PLAYING'), [gb, gh, gt, gn].map((id) => statusOf(id).join('+') || '-').join(' · '));
+      check('abrir um jogo de UP NEXT, BACKLOG, ON HOLD, IGNORED ou sem status leva para PLAYING',
+        [gu, gb, gh, gt, gn].every((id) => statusOf(id).join() === 'PLAYING'), [gu, gb, gh, gt, gn].map((id) => statusOf(id).join('+') || '-').join(' · '));
       check('COMPLETED fica, programa não ganha status e jogo em conflito não é mexido',
         statusOf(gd).join() === 'COMPLETED' && statusOf(gs).length === 0 && statusOf(gk).length === 2 && statusOf(gp).join() === 'PLAYING',
         `${statusOf(gd)} · ${statusOf(gs).join('+') || '-'} · ${statusOf(gk).join('+')}`);
       check('abrir um jogo em PLAYED mantém o status', statusOf(gPlayed).join() === 'PLAYED', statusOf(gPlayed).join());
-      check('painel conta o que foi para PLAYING nesta sessão', !!playField()?.textContent.includes('Nesta sessão: 4 jogos foram para PLAYING'), playField()?.textContent);
+      check('painel conta o que foi para PLAYING nesta sessão', !!playField()?.textContent.includes('Nesta sessão: 5 jogos foram para PLAYING'), playField()?.textContent);
       check('"mover ao abrir" não mexe em jogos que não foram abertos', untouched());
 
       byName('BACKLOG').AddApps([ov(gb)]);
@@ -1168,7 +1185,7 @@
       copied.includes(`Millennium ${ENV.millennium} (API ${ENV.api})`) &&
       copied.includes(`Steam ${ENV.steam} (${ENV.steamDate}) · ${ENV.os}`), JSON.stringify(copied));
     check('relatório lista cada integração com o detalhe técnico',
-      !!copied && copied.includes('Exclusivo ao arrastar: Parcial (1 coleção travada)') && copied.includes('Coleções: Carregadas (10 coleções de status)'), JSON.stringify(copied));
+      !!copied && copied.includes('Exclusivo ao arrastar: Parcial (1 coleção travada)') && copied.includes('Coleções: Carregadas (11 coleções de status)'), JSON.stringify(copied));
     const leaked = [...Object.values(D.apps).map((a) => a.name), ...D.collections.map((c) => c.name), 'nao-deve-aparecer'].filter((n) => copied?.includes(n));
     check('relatório não leva nomes de jogos, de coleções nem do PC', !!copied && leaked.length === 0, leaked.join(', '));
     check('mensagem confirma a cópia', diagMessage(m.div).includes('Copiado.'), diagMessage(m.div));
@@ -1690,7 +1707,7 @@
         (o.app_type === 1 || statusOf(o.appid).length) && o.visible_in_game_list && !hiddenCol.apps.has(o.appid) && !o.BIsAppBlocked());
       check('exportar: uma linha por jogo visível na Biblioteca, sem os ocultos',
         rows.length - 1 === expected.length && !rowOf(900015), `${rows.length - 1} de ${expected.length}`);
-      const order = ['PLAYING', 'ON HOLD', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'PLAYED', 'COMPLETED', 'RETIRED', 'DROPPED', 'TRASH'];
+      const order = ['PLAYING', 'ON HOLD', 'UP NEXT', 'BACKLOG', 'MAYBE', 'TO REPLAY', 'PLAYED', 'COMPLETED', 'RETIRED', 'DROPPED', 'IGNORED'];
       const ranks = rows.slice(1).map((row) => {
         const s = col(row, 'status');
         return s ? Math.min(...s.split(' + ').map((n) => order.indexOf(n))) : order.length;
@@ -1787,7 +1804,7 @@
         !!chip.querySelector('.ss-gauge-arc') && chip.getAttribute('aria-label') === 'Nota: 77 de 100', chip?.outerHTML.slice(0, 240));
       m.unmount();
 
-      for (const name of ['BACKLOG', 'TRASH']) {
+      for (const name of ['UP NEXT', 'BACKLOG', 'IGNORED']) {
         const id = only(name);
         m = mount(h(H.StatusPicker, { overview: { appid: id } }));
         await wait();
@@ -2058,7 +2075,7 @@
     let selectedId = rows.find((id) => statusOf(id)[0] === 'ON HOLD') || rows.find((id) => statusOf(id).length) || rows[0];
     if (conflict) {
       // só na simulação: coloca o jogo selecionado em mais uma coleção, sem passar pelo AddApps
-      const other = byName(statusOf(selectedId)[0] === 'BACKLOG' ? 'TRASH' : 'BACKLOG');
+      const other = byName(statusOf(selectedId)[0] === 'BACKLOG' ? 'IGNORED' : 'BACKLOG');
       other.m_setAddedManually.add(selectedId);
       other.UpdateAllApps();
     }
@@ -2298,7 +2315,7 @@
         select.value = '30';
         select.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      [...document.querySelectorAll('.ss-set-row')].find((r) => r.querySelector('.ss-set-name')?.textContent === 'TRASH')?.querySelector('[data-toggle]')?.click();
+      [...document.querySelectorAll('.ss-set-row')].find((r) => r.querySelector('.ss-set-name')?.textContent === 'IGNORED')?.querySelector('[data-toggle]')?.click();
       document.querySelector('.ss-diag-head .ss-set-link')?.click();
       const adultField = fieldOf(document.body, 'Esconder jogos adultos') ?? fieldOf(document.body, 'Hide adult games');
       adultField?.querySelector('.ss-set-link')?.click();

@@ -54,6 +54,7 @@ export interface StatusDef {
 const KNOWN: Record<string, { key: string; group: number; code: string }> = {
   'playing':   { key: 'playing',   group: 0, code: 'PL' },
   'on-hold':   { key: 'on-hold',   group: 0, code: 'HD' },
+  'up-next':   { key: 'up-next',   group: 1, code: 'UN' },
   'backlog':   { key: 'backlog',   group: 1, code: 'BL' },
   'maybe':     { key: 'maybe',     group: 1, code: 'MB' },
   'to-replay': { key: 'to-replay', group: 1, code: 'RP' },
@@ -61,6 +62,8 @@ const KNOWN: Record<string, { key: string; group: number; code: string }> = {
   'completed': { key: 'completed', group: 2, code: 'CP' },
   'retired':   { key: 'retired',   group: 2, code: 'RT' },
   'dropped':   { key: 'dropped',   group: 3, code: 'DR' },
+  'ignored':   { key: 'ignored',   group: 3, code: 'IG' },
+  // nome antigo de IGNORED: bibliotecas que ainda usam TRASH continuam funcionando
   'trash':     { key: 'trash',     group: 3, code: 'TR' },
 };
 const KNOWN_ORDER = Object.keys(KNOWN);
@@ -123,8 +126,8 @@ export function countOf(c: SteamCollection): number {
 }
 
 // ---------- coleções lembradas ----------
-// Toda coleção vista com um dos 9 nomes tem o id guardado. Assim, se você renomear
-// MAYBE para WISHLIST, ela continua sendo status (com a cor/código do nome novo).
+// Toda coleção vista com um dos nomes conhecidos tem o id guardado. Assim, se você renomear
+// MAYBE para WISHLIST (ou TRASH para IGNORED), ela continua sendo status (com a cor/código do nome novo).
 let remembered: Set<string> | null = null;
 function rememberedIds(): Set<string> {
   if (!remembered) remembered = new Set(readPreference<string[]>('remembered-status-ids', []));
@@ -142,7 +145,7 @@ function rememberKnownNames(collections: SteamCollection[]) {
   if (changed) writePreference('remembered-status-ids', [...ids]);
 }
 
-/** Status por padrão: tem um dos 9 nomes, ou já teve (foi renomeada). */
+/** Status por padrão: tem um dos nomes conhecidos, ou já teve (foi renomeada). */
 export function isDefaultStatus(c: SteamCollection): boolean {
   return slug(c.displayName) in KNOWN || rememberedIds().has(c.id);
 }

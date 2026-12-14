@@ -3,6 +3,7 @@
   /* base hue per status */
   --ss-playing:   #9bd13c;
   --ss-on-hold:   #f2b84b;
+  --ss-up-next:   #45d3e0;
   --ss-backlog:   #7a9cff;
   --ss-maybe:     #b48cf2;
   --ss-to-replay: #5ac8f5;
@@ -10,6 +11,7 @@
   --ss-completed: #3ecfa8;
   --ss-retired:   #c4b08a;
   --ss-dropped:   #ef7b5a;
+  --ss-ignored:   #8d939e;
   --ss-trash:     #8d939e;
   --ss-conflict:  #ff4f8b;
   --ss-none:      #8b929a;
@@ -17,6 +19,7 @@
   /* readable text tint per status (>=4.5:1 on its badge bg over Steam dark) */
   --ss-playing-fg:   #c6ec84;
   --ss-on-hold-fg:   #ffd88a;
+  --ss-up-next-fg:   #a5eef5;
   --ss-backlog-fg:   #b4c6ff;
   --ss-maybe-fg:     #d6bfff;
   --ss-to-replay-fg: #a3e2fb;
@@ -24,6 +27,7 @@
   --ss-completed-fg: #86e8cc;
   --ss-retired-fg:   #dccfb4;
   --ss-dropped-fg:   #ffb39c;
+  --ss-ignored-fg:   #b2b7c0;
   --ss-trash-fg:     #b2b7c0;
   --ss-conflict-fg:  #ff9cbd;
 
@@ -44,6 +48,7 @@
 .ss-badge, .ss-chip, .ss-menu-item, .ss-ctx-item, .ss-ctx-label-icon, .ss-set-row, .ss-guide-row { --c: var(--ss-none); --fg: var(--ss-text-dim); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="playing"]   { --c: var(--ss-playing);   --fg: var(--ss-playing-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="on-hold"]   { --c: var(--ss-on-hold);   --fg: var(--ss-on-hold-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="up-next"]   { --c: var(--ss-up-next);   --fg: var(--ss-up-next-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="backlog"]   { --c: var(--ss-backlog);   --fg: var(--ss-backlog-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="maybe"]     { --c: var(--ss-maybe);     --fg: var(--ss-maybe-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="to-replay"] { --c: var(--ss-to-replay); --fg: var(--ss-to-replay-fg); }
@@ -51,6 +56,7 @@
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="completed"] { --c: var(--ss-completed); --fg: var(--ss-completed-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="retired"]   { --c: var(--ss-retired);   --fg: var(--ss-retired-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="dropped"]   { --c: var(--ss-dropped);   --fg: var(--ss-dropped-fg); }
+:is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="ignored"]   { --c: var(--ss-ignored);   --fg: var(--ss-ignored-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="trash"]     { --c: var(--ss-trash);     --fg: var(--ss-trash-fg); }
 :is(.ss-badge,.ss-chip,.ss-menu-item,.ss-ctx-item,.ss-ctx-label-icon,.ss-set-row,.ss-guide-row)[data-status="conflict"]  { --c: var(--ss-conflict);  --fg: var(--ss-conflict-fg); }
 
@@ -66,7 +72,7 @@
 }
 .ss-badge:hover { opacity: 1; }
 /* discretos: o que foi descartado fala mais baixo; "ao vivo" e conflito, mais alto */
-.ss-badge[data-status="dropped"], .ss-badge[data-status="trash"] { opacity: .55; }
+.ss-badge[data-status="dropped"], .ss-badge[data-status="ignored"], .ss-badge[data-status="trash"] { opacity: .55; }
 .ss-badge[data-status="playing"], .ss-badge[data-status="conflict"] { opacity: 1; }
 .ss-badge[data-status="none"] { display: none !important; }
 
@@ -252,6 +258,7 @@
 .ss-tile-accent[data-status="to-replay"]{--c:var(--ss-to-replay)} .ss-tile-accent[data-status="completed"]{--c:var(--ss-completed)}
 .ss-tile-accent[data-status="retired"]{--c:var(--ss-retired)} .ss-tile-accent[data-status="dropped"]{--c:var(--ss-dropped)}
 .ss-tile-accent[data-status="trash"]{--c:var(--ss-trash)} .ss-tile-accent[data-status="played"]{--c:var(--ss-played)}
+.ss-tile-accent[data-status="up-next"]{--c:var(--ss-up-next)} .ss-tile-accent[data-status="ignored"]{--c:var(--ss-ignored)}
 
 /* ---------- tamanho das capas (cabeçalho da coleção, depois de "Ordenar por") ---------- */
 /* Fica no canto direito que a Steam já reserva (CollectionOptionsRightJustified: flex, nowrap,

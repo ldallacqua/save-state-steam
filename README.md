@@ -28,26 +28,29 @@ _Preview generated from the test harness with fictional games._
 | Export game list | In the extension settings, **Save CSV** writes `save-state-games-<date>.csv` to your Downloads folder: one row per game with its status, your score, other collections, hours played, and last-played date, plus the release date, install state, and review scores when Steam provides them. Send it to an AI and ask which game to play next. Hidden games stay out, and so do adult games while **Hide adult games** is on. |
 | Extension settings | Choose which collections count as statuses, review conflicts, and optionally hide games marked by Steam for adult sexual content or frequent nudity. With **Hide when Steam starts**, they are hidden again every time Steam opens, even if you showed them before it closed. **Diagnostics** shows which Steam integrations are active in the current session and lets you copy a report. |
 
-The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `PLAYED`, `COMPLETED`, `RETIRED`, `DROPPED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings.
+The extension recognizes these collection names as statuses: `PLAYING`, `ON HOLD`, `UP NEXT`, `BACKLOG`, `MAYBE`, `TO REPLAY`, `PLAYED`, `COMPLETED`, `RETIRED`, `DROPPED`, `IGNORED`, and `TRASH`. Create the collections you want in Steam, or designate existing collections in the extension settings.
 
 The interface follows the Steam client language. It supports English and Brazilian Portuguese, with English as the fallback. Collection names appear as you named them in Steam.
 
 ### Suggested setup
 
-If you are not sure how to organize your library, start with these eight statuses. They are only a suggestion: use any names and collections that suit you. The same guide is in the extension settings under **How to use each status**.
+If you are not sure how to organize your library, start with these nine statuses. They are only a suggestion: use any names and collections that suit you. The same guide is in the extension settings under **How to use each status**.
 
 | Status | Use it for |
 | --- | --- |
 | `PLAYING` | Games you are playing now. |
 | `ON HOLD` | Games you started and want to return to finish. With both automatic options on, games move here and back by themselves. |
+| `UP NEXT` | The few games you picked to play soon. Keep this list short. With move to `PLAYING` on launch, a game leaves it when you start playing. |
 | `BACKLOG` | Games you want to play and have not started. |
-| `MAYBE` | Games you have not decided about. |
+| `MAYBE` | Games you might play someday, or at least give a quick try. |
 | `PLAYED` | Games you have played with no pending goal. This includes endless, multiplayer, and live-service games, as well as unfinished games you are happy to leave where they are. They keep this status when opened. |
 | `COMPLETED` | Games you finished. To replay one later, keep it here and add it to an ordinary collection. |
 | `DROPPED` | Games you played and decided to give up on. You can return to them at any time. |
-| `TRASH` | Games you will not play. |
+| `IGNORED` | Games you don’t plan to play, such as bundle extras. |
 
-`TO REPLAY` and `RETIRED` still work for libraries that use them. For anything that is not a stage, such as co-op or replay plans, use an ordinary collection. It can coexist with any status.
+Games with no status are the ones you have not sorted yet.
+
+`TO REPLAY`, `RETIRED`, and `TRASH` still work for libraries that use them. `TRASH` is the old name for `IGNORED`: to switch, rename the collection in Steam. It keeps its games and stays a status. For anything that is not a stage, such as co-op or replay plans, use an ordinary collection. It can coexist with any status.
 
 ## Install
 

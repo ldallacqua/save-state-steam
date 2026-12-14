@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added `UP NEXT` as a recognized status, with its own icon and color, for the few games you picked to play soon. With **Move to PLAYING on launch** on, opening one moves it to `PLAYING`.
+- Renamed `TRASH` to `IGNORED` in the suggested setup, with a closed-eye icon in place of the trash can. `TRASH` is still recognized, and renaming the collection in Steam keeps its games and its status.
+- Reworded `MAYBE` in the suggested setup to games you might play someday, or at least give a quick try. The guide now also says that games with no status are the ones you have yet to sort.
 - Added a score from 0 to 100 for each game. A **Score** chip beside the status picker on the game page opens a small panel: type the number, drag the slider, or pick 50 to 100. It saves by itself, and **Clear score** removes it. Finished games without a score (`COMPLETED`, `PLAYED`, `DROPPED`, `RETIRED`) show **Rate it**. Scores are kept in a file in the Steam folder, appear in the sidebar icon’s tooltip, and are exported as `my_score` in the CSV.
 - Added **Export game list** to the extension settings. It saves a CSV file to your Downloads folder with each game’s status, your score, other collections, hours played, and the date you last opened it, plus the release date, install state, and review scores when Steam provides them. Send it to an AI and ask what to play next. Hidden games stay out, and so do adult games while **Hide adult games** is on. If the file can’t be saved, the same list can be copied instead.
 - Added a cover size choice (**S**, **M**, **L**) to the header of each collection, beside **Sort by**. It sets Steam’s own Library display size, so the grid resizes at once and the choice also shows in Steam’s Library settings.
