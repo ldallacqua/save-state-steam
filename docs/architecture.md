@@ -18,7 +18,9 @@ The Lua backend patches nine points in Steam's client bundle. The patch looks up
 
 `frontend/diagnostics.ts` turns these fallbacks into a visible state. A patch only runs when Steam renders its part of the UI, so each inserted component reports when Steam calls it and when it takes a fallback path. Error boundaries report caught errors. The method hooks for exclusive statuses, the adult filter, and the keyboard pause expose their install state. The settings panel lists each integration and copies a report with the extension, Millennium, and Steam versions. The report leaves out game and collection names.
 
-`scripts/check-patches.js` checks that each patch matches exactly once in an installed build and that the transformed JavaScript parses. The browser harness tests the plugin bundle against a local simulation. A live Steam smoke test covers client behavior the simulation cannot reproduce.
+A part that Steam never calls would otherwise stay at Waiting forever, so `frontend/patch-check.ts` also checks that the patches reached Steam. It reads the source of the module functions in `webpackChunksteamui` and looks for one marker per patch: the `SaveStateHooks?.<name>` text that the patch inserts. The **Steam patches** row is the first in the list. If no marker is found, Millennium served the original file, for example because a patch made it invalid. If only some are missing, Steam changed and those patches no longer match. The parts that depend on a missing patch show Not applied until Steam calls them. The result is kept once every marker is found; otherwise the check runs again when Steam loads more code. If the module list does not exist or does not contain Steam's Library code, the row shows Not checked and no part is marked. `PATCH_MARKERS` must follow the patches in `backend/main.lua`: the test suite checks one marker per patch, in order, and `check-patches` confirms that each marker is visible in the module functions of an installed build.
+
+`scripts/check-patches.js` checks that each patch matches exactly once in an installed build and that the transformed JavaScript parses. It applies replacements the way Millennium does, with Rust regex rules: `\1` becomes `$1`, and Rust reads the longest group name, so `\1abc` refers to a group named `1abc` and inserts nothing. A group reference in a replacement must be followed by something other than a letter, digit, or `_`. If the patched file no longer parses, Millennium serves the original file, which drops every patch in it. The browser harness tests the plugin bundle against a local simulation. A live Steam smoke test covers client behavior the simulation cannot reproduce.
 
 ## Library view
 
@@ -43,6 +45,48 @@ When a user chooses a status, the extension adds the game to the chosen collecti
 **Automatic pause** applies when the user picks a number of days. It moves a game from `PLAYING` to `ON HOLD` after that many days without being opened. The countdown starts at the later of the last-played date and the moment the extension saw the game enter its status, so a game the user just placed in `PLAYING` is not paused because of an old date. A manual move from `PLAYED` starts the same countdown. Games in more than one status are left for the user.
 
 Moves go through the same collection methods as the picker, so Steam still persists and synchronizes them. The module checks on every collection change and once a minute, handling launches first so that a returning game joins the pause countdown at once. Each automation reports its own state to the diagnostics.
+
+## Export game list
+
+`frontend/export.ts` builds a CSV for an AI to read: one row per game in the Library, in the order of the Status menu, then by name. Hidden games, games blocked by Family View and, while **Hide adult games** is on, adult games stay out. Programs, demos, and non-Steam shortcuts are included only when they have a status or a score. A game in more than one status lists them all, joined with `+`.
+
+| Column | Source |
+| --- | --- |
+| `name`, `appid` | The app overview. |
+| `status` | The status collections, as named in Steam. Empty for games without a status. |
+| `my_score` | Your score from 0 to 100 (see [Game scores](#game-scores)). `0` is a score; an unrated game is empty. |
+| `hours_played`, `hours_last_2_weeks` | `minutes_playtime_forever` and `minutes_playtime_last_two_weeks`, in hours with one decimal. |
+| `last_played` | `rt_last_time_played`, as a local date. Empty if the game was never opened. |
+| `collections` | Favorites and the static collections that are not statuses, separated by `; `. |
+| `release_date` | `rt_original_release_date`, or `rt_steam_release_date`, as a UTC date. |
+| `installed` | `yes` or `no`, from the local client data. |
+| `metacritic`, `steam_reviews_percent` | `metacritic_score` and `review_percentage_without_bombs`. Zero counts as no score. |
+
+Each field is read defensively, because Steam can rename them between builds. A field Steam does not provide stays empty, and an optional column that is empty for every game leaves the file. The file is UTF-8 with a byte order mark, so spreadsheets show accents correctly, and uses CRLF line endings. Text that starts with `=`, `+`, `-`, or `@` gets a leading apostrophe so a spreadsheet does not run it as a formula.
+
+The Library cannot download files, so the frontend passes the text to `save_games_csv` in `backend/main.lua`, a `---@ffi` function that Starlight exposes to the frontend as `backend.save_games_csv`. The backend chooses the folder (Downloads, then Documents, then the user folder) and the name, `save-state-games-<date>.csv`, so a caller only chooses the contents of that file. It returns the path, or an empty string on failure. The settings panel shows the file name and opens the folder through `SteamClient.System.OpenLocalDirectoryInSystemExplorer`. If the backend fails, the panel offers to copy the same text. The diagnostics record the last result with a code; the report never includes the path, which contains the PC user name.
+
+Before building the file, the export waits for the scores to load. If the scores file can't be read, the file goes out without `my_score` and the panel says so.
+
+## Game scores
+
+The score chip sits beside the status chip in the Play bar (`frontend/score-picker.tsx`), so it needs no extra Steam patch. Its popover is portaled to the window body, like the status menu, and pauses Steam's keyboard simulator while open; it also handles Esc, Enter and the slider arrows in the window capture phase, in case the pause fails.
+
+`frontend/scores.ts` keeps the scores in memory and the backend keeps them in a file, outside the Steam browser profile that a cache reset can wipe:
+
+`<Steam>/millennium/config/save-state-steam/scores.json`
+
+```json
+{ "format": "save-state-steam/scores", "version": 1, "scores": { "440": { "score": 82, "at": 1765600000 } } }
+```
+
+`at` is when the score last changed, in seconds, so a future sync can keep the most recent value. Removing a score removes its entry.
+
+- **Loading.** The frontend calls `backend.load_scores` once at startup and retries once after two seconds if the backend fails. Millennium turns a returned string that is JSON into an object, so the parser accepts both forms. An empty string means the file does not exist yet.
+- **Saving.** Each change sends the whole file to `backend.save_scores`, which writes a `.tmp` file next to it and renames it over the old one. Writes run one at a time; changes made during a write go into the next write.
+- **When the file can't be read.** If the file is not valid JSON, the backend fails, or the file has a newer `version`, editing stays locked so the extension never overwrites scores it could not read. Opening the popover, or **Try again**, reads the file again. The diagnostics show the reason as a code and the number of scores, never the scores themselves.
+
+The sidebar badge tooltip adds the score to the status name.
 
 ## Preferences and adult filtering
 

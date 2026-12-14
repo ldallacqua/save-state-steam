@@ -1,10 +1,11 @@
 // Fictional games and IDs. Keep this fixture independent of Steam and user data.
+// minutes, released, metacritic and installed feed the CSV export; the other games leave them blank.
 const apps = {
   900001: { name: 'Antenna Valley', cd: [] },
   900002: { name: 'Ash and Aurora', cd: [] },
-  900003: { name: 'Blackwater Echo', cd: [] },
+  900003: { name: 'Blackwater Echo', cd: [], minutes: 754, released: '2021-03-09', metacritic: 84, installed: true },
   900004: { name: 'Copper Relay', cd: [] },
-  900005: { name: 'Drift Station', cd: [] },
+  900005: { name: 'Drift Station', cd: [], minutes: 0, released: '2023-10-02', installed: false },
   900006: { name: 'Field Notes', cd: [] },
   900007: { name: 'Glass Orbit', cd: [1] },
   900008: { name: 'Hollow Meridian', cd: [] },
@@ -13,7 +14,7 @@ const apps = {
   900011: { name: 'Paper Signals', cd: [] },
   900012: { name: 'Quiet Engine', cd: [4] },
   900013: { name: 'Southbound Signal', cd: [] },
-  900014: { name: 'Tidal Archive', cd: [] },
+  900014: { name: 'Tidal Archive', cd: [], minutes: 2470, installed: false },
   900015: { name: 'Umber Line', cd: [] },
   900016: { name: 'Violet Moraine', cd: [] },
   900017: { name: 'Winter Circuit', cd: [] },

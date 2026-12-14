@@ -14,7 +14,7 @@ const SHOTS = [
   { mode: 'visual', ready: menuOpen },
   { mode: 'conflict', ready: menuOpen },
   { mode: 'context', ready: '.ss-ctx-label', element: '.h-context' },
-  ...['settings-fresh', 'settings', 'settings-problems', 'settings-copy-failed'].map((mode) => ({ mode, ready: settingsReady, element: '.h-settings' })),
+  ...['settings-fresh', 'settings', 'settings-problems', 'settings-copy-failed', 'settings-unpatched'].map((mode) => ({ mode, ready: settingsReady, element: '.h-settings' })),
 ];
 
 async function verifyEnglish(browser) {
@@ -32,8 +32,11 @@ async function verifyEnglish(browser) {
     await page.locator(settingsReady).waitFor();
     assert.deepEqual(await page.locator('[data-field-label]').allTextContents(), [
       'Exclusive status', 'Move to PLAYING on launch', 'Pause idle games',
-      'Status collections', 'Game list images', 'Hide adult games', 'Hide when Steam starts', 'Diagnostics',
+      'Status collections', 'Export game list', 'Game list images', 'Hide adult games', 'Hide when Steam starts', 'Diagnostics',
     ]);
+    const exportCard = page.locator('[data-field]').filter({ has: page.getByText('Export game list', { exact: true }) });
+    assert.match(await exportCard.locator('[role="status"]').textContent(), /^Saves a CSV file .* Send it to an AI .* Hidden games are left out\.$/);
+    assert.equal(await exportCard.locator('[data-dialog-button]').textContent(), 'Save CSV');
     const played = page.locator('.ss-guide-row[data-status="played"]');
     assert.match(await played.textContent(), /^PLAYED: you played it and have no pending goal/);
     assert.equal(await page.locator('[data-dropdown] option[value="30"]').textContent(), '30 days');
@@ -46,6 +49,16 @@ async function verifyEnglish(browser) {
     assert.equal(await menu.locator('[data-status="none"]').textContent(), 'No status');
     assert.equal(await menu.locator('[data-member="true"] .ss-menu-label').first().evaluate(
       (el) => getComputedStyle(el, '::after').content), '"CURRENT"');
+    const score = page.locator('.ss-score');
+    assert.equal(await score.textContent(), 'Score');
+    assert.equal(await score.getAttribute('aria-label'), 'Score: not rated. Set');
+    await score.click();
+    const scorePopover = page.locator('.ss-score-pop[data-open="true"]');
+    await scorePopover.waitFor();
+    assert.equal(await scorePopover.getAttribute('aria-label'), 'Game score');
+    assert.equal(await scorePopover.locator('.ss-sp-status').textContent(), 'Not rated yet');
+    assert.equal(await scorePopover.locator('.ss-sp-clear').textContent(), 'Clear score');
+    assert.equal(await scorePopover.locator('.ss-sp-input').getAttribute('aria-label'), 'Score from 0 to 100');
 
     await open('context');
     await page.locator('.ss-ctx-label').waitFor();
@@ -61,7 +74,8 @@ async function verifyEnglish(browser) {
     assert.match(report, /Status picker: Active/);
     const names = [...Object.values(fixture.apps).map((app) => app.name), ...fixture.collections.map((col) => col.name)];
     assert.deepEqual(names.filter((name) => report.includes(name)), []);
-    assert.match(await page.locator('[role="status"]').textContent(), /Couldn’t copy the report/);
+    const diagnosticsCard = page.locator('[data-field]').filter({ has: page.getByText('Diagnostics', { exact: true }) });
+    assert.match(await diagnosticsCard.locator('[role="status"]').textContent(), /Couldn’t copy the report/);
 
     await open('settings-fresh', 'german');
     await page.locator(settingsReady).waitFor();
@@ -73,9 +87,10 @@ async function verifyEnglish(browser) {
   console.log('PASS  English settings, picker, context menu, private diagnostics, and fallback');
 }
 
-/** Steam abrindo com "esconder ao abrir a Steam" ligado: com o backend agindo e sem ele. */
+/** Steam abrindo com "esconder ao abrir a Steam" ligado (com o backend agindo e sem ele), e com o
+ *  arquivo de notas ilegível. */
 async function verifyStartHidden(browser) {
-  for (const mode of ['start-hidden', 'start-hidden-no-backend']) {
+  for (const mode of ['start-hidden', 'start-hidden-no-backend', 'scores-locked', 'patches-missing']) {
     const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error));
@@ -90,6 +105,26 @@ async function verifyStartHidden(browser) {
       await page.close();
     }
   }
+}
+
+/** Os marcadores que o diagnóstico procura (frontend/patch-check.ts) acompanham os patches do
+ *  backend: um por patch, na ordem, dentro do texto que o patch insere. Sem isso, o diagnóstico
+ *  acusaria "Não aplicado" para um patch que entrou. */
+function verifyPatchMarkers() {
+  const fs = require('node:fs');
+  const lua = fs.readFileSync(path.join(__dirname, '..', 'backend', 'main.lua'), 'utf8');
+  const check = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'patch-check.ts'), 'utf8');
+  const markers = [...check.matchAll(/\{ patch: (\d+), parts: \[[^\]]*\], marker: '([^']+)' \}/g)].map((m) => ({ patch: Number(m[1]), marker: m[2] }));
+  const replaces = lua.split(/\bfind\s*=\s*\[=\[/).slice(1).map((p) => [...p.matchAll(/replace\s*=\s*\[=\[([\s\S]*?)\]=\]/g)].map((m) => m[1]).join('\n'));
+  assert.equal(markers.length, replaces.length, 'um marcador por patch');
+  markers.forEach(({ patch, marker }, i) => {
+    assert.equal(patch, i + 1, 'marcadores na ordem dos patches');
+    const owners = replaces.map((text, j) => (text.includes(marker) ? j + 1 : 0)).filter(Boolean);
+    assert.deepEqual(owners, [patch], `o marcador ${marker} está só no patch ${patch}`);
+  });
+  const hooks = fs.readFileSync(path.join(__dirname, 'harness-runtime.js'), 'utf8').match(/const PATCH_HOOKS = (\[[^\]]+\])/)[1];
+  assert.deepEqual(JSON.parse(hooks.replace(/'/g, '"')).map((n) => `SaveStateHooks?.${n}`), markers.map((m) => m.marker), 'o harness simula os mesmos marcadores');
+  console.log(`PASS  ${markers.length} patch markers match backend/main.lua`);
 }
 
 /** Módulo das páginas da loja (webkit): filtro adulto na loja e na lista de desejos. */
@@ -139,6 +174,7 @@ async function main() {
       await page.close();
       await verifyEnglish(browser);
       await verifyStartHidden(browser);
+      verifyPatchMarkers();
       await verifyStore(browser);
     }
   } finally {

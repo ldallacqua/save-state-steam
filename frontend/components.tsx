@@ -14,11 +14,13 @@ import { attachAdultHotkey } from './adult-hotkey';
 import { getStatusDefs, getStatusesForApp, getVersion, setStatus, StatusDef, subscribe } from './collections';
 import { markSeen, reportRenderError, type Surface } from './diagnostics';
 import { strings } from './localization';
+import { ScoreChip } from './score-picker';
+import { getScore, getScoresVersion, subscribeScores } from './scores';
 import { STATUS_ICONS } from './status-icons';
 import { pauseSteamKeyboardSimulator } from './steam-keyboard';
 import { SAVE_STATE_CSS } from './styles.generated';
 
-const { common, picker: text } = strings;
+const { common, picker: text, score: scoreText } = strings;
 
 // ---------- CSS: injetado uma vez por documento (a Steam desenha em janelas separadas) ----------
 // Cada janela preparada aqui também ganha o atalho que mostra os jogos adultos de novo.
@@ -104,6 +106,7 @@ interface RowBadgeProps {
 
 function RowBadgeInner({ item }: RowBadgeProps) {
   useCollectionsVersion();
+  useSyncExternalStore(subscribeScores, getScoresVersion);
   const appid = item?.appid;
   if (!appid) return null;
   const statuses = getStatusesForApp(appid);
@@ -111,6 +114,7 @@ function RowBadgeInner({ item }: RowBadgeProps) {
 
   const conflict = statuses.length > 1;
   const def = statuses[0];
+  const score = getScore(appid);
   return (
     <span
       ref={(el) => ensureStyles(el?.ownerDocument)}
@@ -118,7 +122,7 @@ function RowBadgeInner({ item }: RowBadgeProps) {
       data-status={conflict ? 'conflict' : def.key}
       data-code={conflict ? '!' : def.code}
       style={conflict ? undefined : customVars(def)}
-      title={conflict ? text.conflictTitle(statuses.map((s) => s.name).join(' + ')) : def.name}
+      title={conflict ? text.conflictTitle(statuses.map((s) => s.name).join(' + ')) : score === null ? def.name : scoreText.badge(def.name, score)}
     >
       <StatusIcon status={conflict ? 'conflict' : def.key} />
     </span>
@@ -378,6 +382,7 @@ function StatusPickerInner({ overview }: StatusPickerProps) {
         <span className="ss-chip-caret" aria-hidden="true" />
       </button>
       <Fragment>{renderedMenu}</Fragment>
+      <ScoreChip appid={appid} status={chipStatus} />
     </div>
   );
 }

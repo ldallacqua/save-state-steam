@@ -9,6 +9,7 @@ import { ContextMenuItems } from './context-menu';
 import { RowBadge, StatusPicker } from './components';
 import { CoverSizePicker, gameRowHeight, gameRowsChanged, rowArt, rowArtClass } from './library-view';
 import { PanicButton } from './panic-button';
+import { loadScores } from './scores';
 import { SettingsPanel } from './settings';
 
 /**
@@ -50,6 +51,8 @@ export default definePlugin(() => {
   };
   boot();
   watchStoreStatus();
+  // Notas dos jogos: o arquivo do backend, lido uma vez.
+  void loadScores();
 
   return {
     title: 'Save State for Steam',

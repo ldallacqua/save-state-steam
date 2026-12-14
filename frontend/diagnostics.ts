@@ -12,6 +12,7 @@ import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
 import { strings } from './localization';
+import { getPatchScan, missingPatchesFor } from './patch-check';
 import { readPreference } from './preferences';
 import { hasSteamKeyboardPause } from './steam-keyboard';
 
@@ -154,6 +155,9 @@ function surfaceCheck(id: Surface): Check {
     if (issue) return { id, label, ...issue, note: s.issue };
   }
   if (s.seen) return { id, label, tone: 'ok', value: text.active };
+  // Sem o patch, a Steam nunca chama esta parte: "Aguardando" ficaria para sempre.
+  const missing = id === 'hotkey' ? [] : missingPatchesFor(id);
+  if (missing.length) return { id, label, tone: 'error', value: text.notApplied, note: `patch ${missing.join(',')}` };
   return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
 }
 
@@ -162,6 +166,8 @@ function rowArtCheck(): Check {
   const label = labels.rowArt;
   const mode = readPreference<unknown>('row-art', 'icon');
   if (mode !== 'banner' && mode !== 'cover') return { id, label, tone: 'off', value: common.off };
+  const missing = missingPatchesFor('rowArt');
+  if (missing.length) return { id, label, tone: 'error', value: text.notApplied, note: `patch ${missing.join(',')}` };
   const { list, rows, row, art } = rowArtSeen;
   if (!list && !row) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
   // Sem a altura, a linha não pede a imagem: a lista fica como a Steam desenha.
@@ -170,6 +176,24 @@ function rowArtCheck(): Check {
   if (!rows) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowSyncUnavailable, note: 'row-sync' };
   if (!row || !art) return { id, label, tone: 'warn', value: text.partial, hint: text.rowArtPartial, note: row ? 'row-art' : 'row' };
   return { id, label, tone: 'ok', value: text.active, note: mode };
+}
+
+// ---------- patches no código da Steam ----------
+// Todos ausentes: o Millennium serviu o sp.js original (patch inválido, ou a Steam abriu sem eles).
+// Alguns ausentes: a Steam mudou e esses patches não encaixam mais.
+function patchesCheck(): Check {
+  const id = 'patches';
+  const label = labels.patches;
+  const s = getPatchScan();
+  if (s.state === 'unknown') return { id, label, tone: 'off', value: text.patchesNotChecked, note: s.reason };
+  if (s.state === 'ok') return { id, label, tone: 'ok', value: text.active, note: `${s.applied}/${s.total}` };
+  const none = s.applied === 0;
+  return {
+    id, label, tone: 'error',
+    value: none ? text.patchesNone : text.patchesCount(s.applied, s.total),
+    hint: none ? text.patchesNoneHint : text.patchesPartialHint,
+    note: `${s.applied}/${s.total} missing=${s.missing.join(',')}`,
+  };
 }
 
 function collectionsCheck(): Check {
@@ -316,6 +340,52 @@ function storeCheck(): Check {
   return { id, label, tone: 'ok', value: text.active, note: `games=${store.games}` };
 }
 
+// ---------- exportar a lista de jogos (backend) ----------
+// Só conta depois de o usuário exportar. A nota leva um código, nunca o caminho do arquivo:
+// ele traz o nome de usuário do PC.
+export type ExportFailure = 'backend-error' | 'not-saved';
+let exportState: { used: boolean; failure: ExportFailure | null } = { used: false, failure: null };
+
+/** Chamado a cada exportação. null = o backend gravou o arquivo. */
+export function reportExport(failure: ExportFailure | null) {
+  exportState = { used: true, failure };
+  changed();
+}
+
+function exportCheck(): Check {
+  const id = 'export';
+  const label = labels.export;
+  if (!exportState.used) return { id, label, tone: 'off', value: text.exportNotUsed };
+  if (exportState.failure) return { id, label, tone: 'error', value: text.failed, hint: text.exportFailed, note: exportState.failure };
+  return { id, label, tone: 'ok', value: text.active };
+}
+
+// ---------- notas dos jogos (arquivo do backend) ----------
+// backend-error: o Lua falhou · not-saved: o Lua não gravou · corrupt: o arquivo não é JSON de notas ·
+// newer: arquivo de uma versão mais nova do plugin. A nota do relatório leva só a quantidade.
+export type ScoresFailure = 'backend-error' | 'not-saved' | 'corrupt' | 'newer';
+let scoresState: { state: 'loading' | 'ready' | 'failed'; failure: ScoresFailure | null; count: number } = {
+  state: 'loading', failure: null, count: 0,
+};
+
+/** Chamado por scores.ts ao carregar e a cada gravação. failure com state ready = a gravação falhou. */
+export function reportScores(state: 'loading' | 'ready' | 'failed', failure: ScoresFailure | null, count: number) {
+  scoresState = { state, failure, count };
+  changed();
+}
+
+function scoresCheck(): Check {
+  const id = 'scores';
+  const label = labels.scores;
+  const { state, failure, count } = scoresState;
+  if (state === 'loading') return { id, label, tone: 'waiting', value: text.loading };
+  if (state === 'failed') {
+    return { id, label, tone: 'error', value: text.failed, hint: failure === 'newer' ? text.scoresNewer : text.scoresUnreadable, note: failure ?? undefined };
+  }
+  if (failure) return { id, label, tone: 'error', value: text.failed, hint: text.scoresNotSaved, note: failure };
+  return { id, label, tone: 'ok', value: text.active, note: `scores=${count}` };
+}
+
 function keyboardCheck(): Check {
   const label = labels.keyboard;
   if (hasSteamKeyboardPause()) return { id: 'keyboard', label, tone: 'ok', value: text.active };
@@ -332,6 +402,7 @@ export function getChecks(): Check[] {
     }
   };
   return [
+    safe('patches', patchesCheck),
     safe('collections', collectionsCheck),
     ...(['rowBadge', 'statusPicker', 'contextMenu', 'coverSize', 'panicButton', 'hotkey'] as const).map((id) => safe(id, () => surfaceCheck(id))),
     safe('rowArt', rowArtCheck),
@@ -343,6 +414,8 @@ export function getChecks(): Check[] {
     safe('store', storeCheck),
     safe('hideOnStart', hideOnStartCheck),
     safe('keyboard', keyboardCheck),
+    safe('scores', scoresCheck),
+    safe('export', exportCheck),
   ];
 }
 
