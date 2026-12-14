@@ -32,8 +32,10 @@ async function verifyEnglish(browser) {
     await page.locator(settingsReady).waitFor();
     assert.deepEqual(await page.locator('[data-field-label]').allTextContents(), [
       'Exclusive status', 'Move to PLAYING on launch', 'Pause idle games',
-      'Status collections', 'Export game list', 'Game list images', 'Hide adult games', 'Hide when Steam starts', 'Diagnostics',
+      'Status collections', 'Export game list', 'Game list images', 'Hide adult games', 'Also hide private games', 'Hide when Steam starts', 'Diagnostics',
     ]);
+    const privateCard = page.locator('[data-field]').filter({ has: page.getByText('Also hide private games', { exact: true }) });
+    assert.match(await privateCard.textContent(), /in the Library only, games you marked as private in Steam. .* Manage → Mark as Private.Show 2 games$/);
     const exportCard = page.locator('[data-field]').filter({ has: page.getByText('Export game list', { exact: true }) });
     assert.match(await exportCard.locator('[role="status"]').textContent(), /^Saves a CSV file .* Send it to an AI .* Hidden games are left out\.$/);
     assert.equal(await exportCard.locator('[data-dialog-button]').textContent(), 'Save CSV');

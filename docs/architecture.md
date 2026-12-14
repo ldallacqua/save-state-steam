@@ -48,7 +48,7 @@ Moves go through the same collection methods as the picker, so Steam still persi
 
 ## Export game list
 
-`frontend/export.ts` builds a CSV for an AI to read: one row per game in the Library, in the order of the Status menu, then by name. Hidden games, games blocked by Family View and, while **Hide adult games** is on, adult games stay out. Programs, demos, and non-Steam shortcuts are included only when they have a status or a score. A game in more than one status lists them all, joined with `+`.
+`frontend/export.ts` builds a CSV for an AI to read: one row per game in the Library, in the order of the Status menu, then by name. Hidden games, games blocked by Family View and, while **Hide adult games** is on, adult games (and private games, if included) stay out. Programs, demos, and non-Steam shortcuts are included only when they have a status or a score. A game in more than one status lists them all, joined with `+`.
 
 | Column | Source |
 | --- | --- |
@@ -95,6 +95,8 @@ The frontend selects English or Brazilian Portuguese from the Steam client langu
 Preferences live under `save-state-steam:` in the Steam browser profile. `frontend/preferences.ts` copies legacy values only when the corresponding current preference is absent.
 
 The optional adult filter uses Steam content descriptors and refreshes visibility in its Library UI. The filter leaves the stored memberships and Hidden collection intact. Its visibility scope is limited to Library surfaces that use the intercepted Steam check.
+
+**Also hide private games** (preference `hide-private`, off by default) adds the games the user marked as private in Steam (**Manage → Mark as Private**) to the same filter. It covers 18+ games that Steam does not flag with an adult content descriptor. Steam keeps that list in `appStore.m_setPrivateApps`, an observable set that `UpdatePrivateApps` replaces when the account's list changes on any PC, and answers `appStore.BIsAppPrivate(appid)`. The filter reads that answer in the same `BIsAppBlocked` hook. It also hooks `UpdatePrivateApps` and refreshes the lists after Steam replaces the set, because the header totals are cached outside MobX and would otherwise show the old total. Turning the option off or unmarking a game invalidates every collection, as showing the games does: a collection whose games are all blocked never reads the Hidden collection, so swapping Hidden alone would leave it empty. Private games are hidden in the Library only: the Store, the wishlist, and the bell menu cannot read the account's private list, and a private game is one the user already owns. The panic button, the show shortcut, and **Hide when Steam starts** act on both groups, because they change the one `hide-adult` switch.
 
 ## Notifications bell
 

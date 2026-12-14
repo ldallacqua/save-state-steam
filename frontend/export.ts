@@ -6,7 +6,7 @@
 // Steam não baixa arquivos. Se a gravação falhar, o painel oferece copiar o mesmo texto.
 //
 // Fica de fora o que a Biblioteca também esconde: jogos ocultos e, com o filtro ligado, os adultos.
-import { isAdult, isHidingAdult } from './adult-filter';
+import { isFiltered, isHidingAdult } from './adult-filter';
 import { getStatusDefs, getStatusesForApp, isStatusCollectionId, readUserCollections, staticCollections, type StatusDef } from './collections';
 import { reportExport } from './diagnostics';
 import { getScore, getScoresState, loadScores } from './scores';
@@ -100,11 +100,11 @@ export function csvCell(value: string): string {
 // ---------- leitura da biblioteca ----------
 const allApps = (): Overview[] => (((window as any).appStore?.allApps as Overview[] | undefined) ?? []).filter(Boolean);
 
-/** Mesmo critério da Biblioteca: fora os ocultos, os bloqueados (Modo Família) e, com o filtro, os adultos. */
+/** Mesmo critério da Biblioteca: fora os ocultos, os bloqueados (Modo Família) e, com o filtro, os adultos (e os privados, se incluídos). */
 function visible(ov: Overview, hidden: ReadonlySet<number> | undefined): boolean {
   if (ov.visible_in_game_list === false) return false;
   if (hidden?.has(ov.appid)) return false;
-  if (isHidingAdult() && isAdult(ov)) return false;
+  if (isHidingAdult() && isFiltered(ov)) return false;
   return !ov.BIsAppBlocked?.();
 }
 

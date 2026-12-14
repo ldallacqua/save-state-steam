@@ -357,12 +357,27 @@
       return !ov.BIsAppBlocked() && !this.BIsHidden(ov.appid);
     },
   };
-  window.appStore = {
+  // Como o CAppStore do sp.js: os jogos marcados como privados ficam num Set observável, trocado
+  // inteiro por UpdatePrivateApps quando a conta muda (aqui ou em outro PC).
+  class AppStore {
+    constructor() {
+      this.m_setPrivateApps = new Set(Object.keys(D.apps).map(Number).filter((id) => D.apps[id].private));
+      mobx.makeObservable(this, { m_setPrivateApps: mobx.observable });
+    }
     get allApps() {
       return [...overviews.values()];
-    },
-    GetAppOverviewByAppID: (id) => overviews.get(Number(id)),
-  };
+    }
+    GetAppOverviewByAppID(id) {
+      return overviews.get(Number(id));
+    }
+    UpdatePrivateApps(apps) {
+      this.m_setPrivateApps = new Set(apps);
+    }
+    BIsAppPrivate(id) {
+      return this.m_setPrivateApps.has(id);
+    }
+  }
+  window.appStore = new AppStore();
   // Uma coleção já usada antes do plugin carregar: o método fica preso (somente-leitura) na instância.
   // (fora dos testes, só na captura que mostra problemas: as outras telas mostram tudo funcionando)
   if (location.hash === '#test' || location.hash === '#settings-problems') void cols.find((c) => c.m_strName === 'DROPPED')?.AddApps;
@@ -877,6 +892,72 @@
     check('cabeçalho volta a um número só ("46/42" foi o bug)', ui.headers[colWithAdult.id] === `(${uiBefore})`, ui.headers[colWithAdult.id]);
     const mismatched = cols.filter((c) => /\//.test(ui.headers[c.id])).map((c) => `${c.displayName} ${ui.headers[c.id]}`);
     check('nenhuma coleção com total velho no cabeçalho', mismatched.length === 0, mismatched.join(', '));
+
+    // 12b) incluir jogos privados: os que o usuário marcou como privados na Steam somem com os adultos
+    {
+      const privateIds = Object.keys(D.apps).map(Number).filter((id) => D.apps[id].private);
+      const privId = privateIds.find((id) => !isAdultData(id));
+      const privCol = cols.find((c) => c.id !== 'hidden' && c.apps.has(privId));
+      check('fixture tem um jogo privado que não é adulto, numa coleção', !!privId && !!privCol && visibleIds(privCol).includes(privId), String(privId));
+      const labelsInOrder = [...m.div.querySelectorAll('[data-field-label]')].map((l) => l.textContent);
+      const privField = () => fieldOf(m.div, 'Esconder também os privados');
+      const privToggle = () => privField()?.querySelector('[data-toggle]');
+      const hideToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      check('"Esconder também os privados" fica logo abaixo de "Esconder jogos adultos", desligado de início',
+        labelsInOrder.indexOf('Esconder também os privados') === labelsInOrder.indexOf('Esconder jogos adultos') + 1 && privToggle()?.dataset.toggle === 'false',
+        labelsInOrder.join(' | '));
+      const privLink = privField()?.querySelector('.ss-set-link');
+      check('configurações mostram quantos jogos privados há (adultos ou não)', privLink?.textContent === `Ver os ${privateIds.length} jogos`, privLink?.textContent);
+      privLink?.click();
+      await wait();
+      check('"Ver os jogos" lista os privados no mesmo card',
+        privateIds.every((id) => privField()?.querySelector('.ss-set-games')?.textContent.includes(D.apps[id].name)));
+      privField()?.querySelector('.ss-set-link')?.click();
+      await wait();
+
+      hideToggle().click();
+      await wait();
+      check('com a opção desligada, esconder os adultos deixa o jogo privado à mostra', visibleIds(privCol).includes(privId) && ov(privId).BIsAppBlocked() === false);
+      const shownBefore = ui.counts[privCol.id];
+      privToggle().click();
+      await wait();
+      check('ligar "Esconder também os privados" esconde o jogo privado na hora', !visibleIds(privCol).includes(privId) && ui.counts[privCol.id] === shownBefore - 1,
+        `${shownBefore} → ${ui.counts[privCol.id]}`);
+      check('privados: cabeçalho sem total velho', ui.headers[privCol.id] === `(${shownBefore - 1})`, ui.headers[privCol.id]);
+      check('privados: escolha fica salva neste PC e não vai para a Loja',
+        localStorage.getItem('save-state-steam:hide-private') === 'true' && window.__config.get('hidePrivate') === undefined);
+      check('privados: o jogo continua na coleção (nada gravado)', privCol.apps.has(privId));
+
+      // Marcar outro jogo como privado (aqui ou em outro PC): a Steam troca o conjunto inteiro.
+      const markCol = byName('PLAYING');
+      const markId = [...markCol.apps].find((id) => !isAdultData(id) && !privateIds.includes(id) && visibleIds(markCol).includes(id));
+      const markShown = ui.counts[markCol.id];
+      window.appStore.UpdatePrivateApps(new Set([...privateIds, markId]));
+      await wait();
+      check('marcar um jogo como privado com o filtro ligado esconde na hora, com o cabeçalho certo',
+        !visibleIds(markCol).includes(markId) && ui.counts[markCol.id] === markShown - 1 && ui.headers[markCol.id] === `(${markShown - 1})`,
+        `${D.apps[markId]?.name}: ${markShown} → ${ui.counts[markCol.id]} ${ui.headers[markCol.id]}`);
+      check('a lista de privados nas configurações acompanha', privField()?.querySelector('.ss-set-link')?.textContent === `Ver os ${privateIds.length + 1} jogos`,
+        privField()?.querySelector('.ss-set-link')?.textContent);
+      window.appStore.UpdatePrivateApps(new Set(privateIds));
+      await wait();
+      check('desmarcar mostra de novo, com o cabeçalho certo', visibleIds(markCol).includes(markId) && ui.headers[markCol.id] === `(${markShown})`, ui.headers[markCol.id]);
+
+      await openDiag(m.div);
+      const privDiag = diagOf(m.div, 'Jogos privados');
+      check('diagnóstico: "Jogos privados" Ativo com a opção ligada', privDiag?.tone === 'ok' && privDiag.value === 'Ativo', JSON.stringify(privDiag));
+      // Desligar a opção com os adultos ainda escondidos. A coleção do jogo privado só tem ele: com o
+      // jogo bloqueado, a Steam nem consulta Ocultos para ela, então trocar só Ocultos não a redesenha.
+      privToggle().click();
+      await wait();
+      check('desligar "Esconder também os privados" com o filtro ligado mostra de novo uma coleção só de privados',
+        hideToggle()?.dataset.toggle === 'true' && visibleIds(privCol).includes(privId) && ui.headers[privCol.id] === `(${shownBefore})`,
+        `${privCol.displayName} ${ui.headers[privCol.id]}`);
+      check('desligar "Esconder também os privados" grava a escolha', localStorage.getItem('save-state-steam:hide-private') === 'false' && privToggle()?.dataset.toggle === 'false');
+      hideToggle().click();
+      await wait();
+      check('mostrar de novo deixa o jogo privado à mostra, com o cabeçalho certo', visibleIds(privCol).includes(privId) && ui.headers[privCol.id] === `(${shownBefore})`, ui.headers[privCol.id]);
+    }
 
     const colCard = fieldOf(m.div, 'Coleções de status');
     const colRow = (name) => [...(colCard?.querySelectorAll('.ss-set-row') ?? [])].find((r) => r.querySelector('.ss-set-name')?.textContent === name);

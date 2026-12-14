@@ -1,7 +1,9 @@
 // Esconder jogos adultos — um botão nas configurações do plugin e o botão de pânico da lista de jogos.
 //
 // Quais jogos: os que a própria Steam marca com conteúdo sexual (regra em shared/adult-content.ts,
-// a mesma da Loja).
+// a mesma da Loja). Com "Esconder também os privados", também os que o usuário marcou como privados na
+// Steam (Gerenciar → Marcar como privado): o jeito de esconder um jogo +18 que a Steam não marca.
+// Os privados só somem da Biblioteca: são jogos da conta, e a Loja não tem como saber quais são.
 //
 // Como somem: toda lista da biblioteca (coleções, Página inicial, recentes, coleções dinâmicas)
 // pergunta ao jogo `BIsAppBlocked()`, que é o filtro do Modo Família. Com o botão ligado, a nossa
@@ -26,6 +28,7 @@ import { findOwner, hookMethod } from './method-hook';
 import { readPreference, writePreference } from './preferences';
 
 const PATCHED = '__saveStateAdultPatched';
+const PRIVATE_PATCHED = '__saveStatePrivatePatched';
 
 interface Overview {
   appid: number;
@@ -38,11 +41,18 @@ interface Overview {
 interface AppStore {
   allApps?: Overview[];
   GetAppOverviewByAppID?(appid: number): Overview | null | undefined;
+  /** CAppStore do sp.js: jogos marcados como privados (observável, trocado a cada mudança). */
+  BIsAppPrivate?(appid: number): boolean;
+  m_setPrivateApps?: Set<number>;
+  UpdatePrivateApps?(apps: Set<number>): void;
 }
 
 let hide = readPreference('hide-adult', false);
+let hidePrivate = readPreference('hide-private', false);
 let hideOnStart = readPreference('hide-on-start', false);
 let state: 'pending' | 'ok' | 'failed' = 'pending';
+/** Gancho em UpdatePrivateApps: marcar ou desmarcar um jogo como privado atualiza as listas na hora. */
+let privateHook: 'pending' | 'ok' | 'failed' = 'pending';
 let timer: ReturnType<typeof setInterval> | undefined;
 
 const appStore = (): AppStore | undefined => (window as any).appStore;
@@ -60,14 +70,44 @@ export function isAdult(ov: Overview | null | undefined): boolean {
   }
 }
 
+/** A Steam diz quais jogos são privados? (BIsAppPrivate chegou na Steam em 2024) */
+export function canReadPrivate(): boolean {
+  try {
+    const store = appStore();
+    return typeof store?.BIsAppPrivate === 'function' || typeof store?.m_setPrivateApps?.has === 'function';
+  } catch {
+    return false;
+  }
+}
+
+export function isPrivate(ov: Overview | null | undefined): boolean {
+  if (!ov) return false;
+  try {
+    const store = appStore();
+    if (typeof store?.BIsAppPrivate === 'function') return !!store.BIsAppPrivate(ov.appid);
+    return !!store?.m_setPrivateApps?.has?.(ov.appid);
+  } catch {
+    return false;
+  }
+}
+
+/** O que o filtro esconde: os jogos adultos e, com a opção ligada, os privados. */
+export function isFiltered(ov: Overview | null | undefined): boolean {
+  return isAdult(ov) || (hidePrivate && isPrivate(ov));
+}
+
 export const isHidingAdult = () => hide;
+export const isHidingPrivate = () => hidePrivate;
 /** false = não deu para ligar o filtro nesta versão da Steam. */
 export const isAdultFilterAvailable = () => state !== 'failed';
+/** false = o filtro não liga, ou a Steam não diz quais jogos são privados. */
+export const isPrivateFilterAvailable = () => state === 'pending' || (state === 'ok' && canReadPrivate());
 /** Para o diagnóstico: estado do gancho em BIsAppBlocked. */
 export const getAdultFilterState = () => state;
+/** Para o diagnóstico: estado do gancho em UpdatePrivateApps. */
+export const getPrivateHookState = () => privateHook;
 
-/** Jogos adultos da biblioteca, em ordem alfabética (para a lista nas configurações). */
-export function getAdultGames(): { appid: number; name: string }[] {
+function libraryGames(match: (ov: Overview) => boolean): { appid: number; name: string }[] {
   let apps: Overview[] = [];
   try {
     apps = appStore()?.allApps ?? [];
@@ -75,15 +115,21 @@ export function getAdultGames(): { appid: number; name: string }[] {
     return [];
   }
   return apps
-    .filter((ov) => ov && ov.visible_in_game_list !== false && isAdult(ov))
+    .filter((ov) => ov && ov.visible_in_game_list !== false && match(ov))
     .map((ov) => ({ appid: ov.appid, name: ov.display_name || `App ${ov.appid}` }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Há algum jogo adulto na biblioteca? Para o botão de pânico aparecer só quando faz sentido. */
+/** Jogos adultos da biblioteca, em ordem alfabética (para a lista nas configurações). */
+export const getAdultGames = () => libraryGames(isAdult);
+
+/** Jogos marcados como privados, em ordem alfabética (adultos ou não). */
+export const getPrivateGames = () => libraryGames(isPrivate);
+
+/** Há algum jogo para esconder? Para o botão de pânico aparecer só quando faz sentido. */
 export function hasAdultGames(): boolean {
   try {
-    return (appStore()?.allApps ?? []).some((ov) => ov && ov.visible_in_game_list !== false && isAdult(ov));
+    return (appStore()?.allApps ?? []).some((ov) => ov && ov.visible_in_game_list !== false && isFiltered(ov));
   } catch {
     return false;
   }
@@ -99,7 +145,8 @@ function currentPath(): string {
 }
 
 /**
- * Botão de pânico: esconde os jogos adultos na hora e, se a página aberta for de um deles, volta
+ * Botão de pânico: esconde os jogos adultos (e os privados, se incluídos) na hora e, se a página
+ * aberta for de um deles, volta
  * para a Página inicial da Biblioteca. Mostrar de novo: pelas configurações ou por Ctrl+Shift+A.
  * Devolve true quando pediu para sair da página.
  */
@@ -113,7 +160,7 @@ export function hideAdultNow(navigate: (path: string) => void): boolean {
   } catch {
     return false;
   }
-  if (!isAdult(ov)) return false;
+  if (!isFiltered(ov)) return false;
   navigate('/library/home');
   return true;
 }
@@ -138,12 +185,13 @@ function install() {
     hookMethod(owner, 'BIsAppBlocked', (fn, bindTo) =>
       function (this: Overview, ...args: unknown[]) {
         const self = (bindTo ?? this) as Overview;
-        if (hide && isAdult(self)) return true;
+        if (hide && isFiltered(self)) return true;
         return fn.apply(self, args);
       },
     );
   if (owner) owner[PATCHED] = true;
   state = ok ? 'ok' : 'failed';
+  if (ok) installPrivateHook();
   if (!ok) {
     console.warn('[save-state-steam] não deu para ligar o filtro de jogos adultos nesta versão da Steam');
   } else {
@@ -153,8 +201,50 @@ function install() {
   notify();
 }
 
-/** Faz a Steam recalcular as listas da biblioteca, sem mudar nenhum dado. */
-function refreshLibrary() {
+/**
+ * Quando um jogo é marcado ou desmarcado como privado (aqui ou em outro PC), a Steam troca o conjunto
+ * de privados e avisa só os jogos que mudaram. Com os privados escondidos, as listas e os totais do
+ * cabeçalho precisam ser recalculados, como ao ligar o filtro.
+ */
+function installPrivateHook() {
+  if (privateHook !== 'pending') return;
+  let owner: any;
+  try {
+    const store = appStore();
+    owner = store && findOwner(store, 'UpdatePrivateApps');
+  } catch {
+    owner = null;
+  }
+  if (owner?.[PRIVATE_PATCHED]) {
+    privateHook = 'ok';
+    return;
+  }
+  const ok =
+    !!owner &&
+    hookMethod(owner, 'UpdatePrivateApps', (fn, bindTo) =>
+      function (this: AppStore, ...args: unknown[]) {
+        const result = fn.apply(bindTo ?? this, args);
+        notify(); // a lista de privados nas configurações
+        if (hide && hidePrivate && state === 'ok') {
+          try {
+            refreshLibrary(true); // marcar esconde, desmarcar mostra
+          } catch (e) {
+            console.error('[save-state-steam] não consegui atualizar a biblioteca depois de mudar os privados', e);
+          }
+        }
+        return result;
+      },
+    );
+  if (owner) owner[PRIVATE_PATCHED] = true;
+  privateHook = ok ? 'ok' : 'failed';
+  if (!ok) console.warn('[save-state-steam] marcar um jogo como privado só esconde depois de ligar o filtro de novo');
+}
+
+/**
+ * Faz a Steam recalcular as listas da biblioteca, sem mudar nenhum dado.
+ * showAgain: algum jogo pode voltar a aparecer (o padrão é "ao mostrar os jogos").
+ */
+function refreshLibrary(showAgain = !hide) {
   const cs = (window as any).collectionStore;
   if (!cs) return;
   const collections = reachableCollections(cs);
@@ -169,16 +259,15 @@ function refreshLibrary() {
   }
   try {
     const hidden = cs.collectionsFromStorage?.get?.('hidden') ?? cs.GetCollection?.('hidden');
-    if (hide && hidden?.m_setApps && typeof hidden.m_setApps[Symbol.iterator] === 'function') {
-      hidden.m_setApps = new Set(hidden.m_setApps);
-    } else {
-      // Uma coleção inteiramente bloqueada deixa de depender de Ocultos.
-      // Ao mostrar os jogos de novo, invalida também as listas dessas coleções.
-      for (const c of collections) {
-        if (c.m_setApps && typeof c.m_setApps[Symbol.iterator] === 'function') {
-          c.m_setApps = new Set(c.m_setApps);
-        }
-      }
+    const swap = (c: any) => {
+      if (c?.m_setApps && typeof c.m_setApps[Symbol.iterator] === 'function') c.m_setApps = new Set(c.m_setApps);
+    };
+    if (hide) swap(hidden);
+    if (showAgain) {
+      // Uma coleção inteiramente bloqueada deixa de depender de Ocultos. Quando algum jogo pode
+      // voltar a aparecer (mostrar tudo, desligar os privados, desmarcar um privado), invalida
+      // também as listas dessas coleções.
+      for (const c of collections) if (!hide || c !== hidden) swap(c);
     }
   } catch (e) {
     console.error('[save-state-steam] não consegui atualizar a biblioteca', e);
@@ -255,6 +344,14 @@ export function setHideAdult(v: boolean) {
   shareHide();
   install();
   if (state === 'ok') refreshLibrary();
+  notify();
+}
+
+/** Incluir os jogos privados no filtro. Só vale na Biblioteca, então não vai para a Loja. */
+export function setHidePrivate(v: boolean) {
+  hidePrivate = v;
+  writePreference('hide-private', v);
+  if (hide && state === 'ok') refreshLibrary(!v);
   notify();
 }
 
