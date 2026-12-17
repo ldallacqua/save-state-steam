@@ -92,7 +92,7 @@ async function verifyEnglish(browser) {
 /** Steam abrindo com "esconder ao abrir a Steam" ligado (com o backend agindo e sem ele), e com o
  *  arquivo de notas ilegível. */
 async function verifyStartHidden(browser) {
-  for (const mode of ['start-hidden', 'start-hidden-no-backend', 'scores-locked', 'patches-missing']) {
+  for (const mode of ['start-hidden', 'start-hidden-no-backend', 'scores-locked', 'patches-missing', 'patches-esm']) {
     const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error));

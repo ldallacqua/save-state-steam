@@ -25,50 +25,39 @@ interface MenuParts {
 export interface ContextMenuProps {
   /** jogos selecionados (o menu vale para todos) */
   apps?: { appid?: number }[];
-  /** itens nativos de "Adicionar a" (chaves add-to-<id>, add-all-to-new…) */
+  /** itens nativos de "Adicionar a" (chaves add-to-<id>, add-all-to-new-separator, add-all-to-new) */
   rgCanAdd?: unknown[];
   /** itens nativos de "Remover de" (chaves remove-from-<id>) */
   rgCanRemove?: unknown[];
-  /** módulo de menus da Steam e o nome minificado do Submenu dentro dele */
-  menu?: Record<string, unknown>;
-  submenuKey?: string;
+  /** o Submenu da Steam, o mesmo componente dos submenus "Adicionar a" e "Remover de" */
+  submenu?: unknown;
   addLabel?: ReactNode;
   removeLabel?: ReactNode;
 }
 
 // ---------- peças do menu da Steam ----------
-// Só o Submenu vem com nome pelo patch. MenuItem e Separator são achados pelo formato,
-// sem ler getters (os métodos da Steam usam um decorator @bind que se instala no 1º acesso).
-const hasOwnFn = (proto: object | undefined, k: string) =>
-  !!proto && !!Object.getOwnPropertyDescriptor(proto, k);
-const partsCache = new WeakMap<object, MenuParts | null>();
+// O Submenu vem pelo patch. MenuItem e Separator saem dos itens que a Steam monta em rgCanAdd:
+// "Nova coleção…" (add-all-to-new) é um MenuItem, e antes dele vem o separador
+// (add-all-to-new-separator) quando o usuário tem alguma coleção. Assim nada depende do formato
+// dos módulos da Steam (webpack até 2026, módulos ES depois).
+const isComponent = (v: unknown): v is AnyComp =>
+  typeof v === 'function' || (!!v && typeof v === 'object' && '$$typeof' in v);
+let warnedParts = false;
 
-function menuParts(menu: Record<string, unknown> | undefined, submenuKey: string | undefined): MenuParts | null {
-  if (!menu || !submenuKey) return null;
-  if (partsCache.has(menu)) return partsCache.get(menu) ?? null;
-  let parts: MenuParts | null = null;
-  const Submenu = menu[submenuKey];
-  let MenuItem: AnyComp | undefined;
-  let Separator: AnyComp | null = null;
-  for (const k of Object.keys(menu)) {
-    let v: unknown;
-    try {
-      v = menu[k];
-    } catch {
-      continue;
-    }
-    if (typeof v !== 'function' || v === Submenu) continue;
-    const proto = (v as { prototype?: object }).prototype;
-    if (!MenuItem && hasOwnFn(proto, 'OnOKButton') && hasOwnFn(proto, 'OnClick')) MenuItem = v as AnyComp;
-    else if (!Separator && !hasOwnFn(proto, 'render')) {
-      const src = Function.prototype.toString.call(v);
-      if (src.length < 400 && src.includes('ContextMenuSeparator')) Separator = v as AnyComp;
-    }
+function menuParts(p: ContextMenuProps): MenuParts | null {
+  const items = [...(p.rgCanAdd ?? []), ...(p.rgCanRemove ?? [])] as (ReactElement | null | undefined)[];
+  const typeOf = (match: (key: string) => boolean): unknown =>
+    items.find((el) => !!el && typeof el === 'object' && match(String(el.key ?? '')))?.type;
+  const Submenu = p.submenu;
+  const MenuItem =
+    typeOf((k) => k === 'add-all-to-new') ?? typeOf((k) => k.startsWith('add-to-') || k.startsWith('remove-from-'));
+  const Separator = typeOf((k) => k === 'add-all-to-new-separator');
+  if (isComponent(Submenu) && isComponent(MenuItem)) {
+    return { Submenu, MenuItem, Separator: isComponent(Separator) ? Separator : null };
   }
-  if (typeof Submenu === 'function' && MenuItem) parts = { Submenu: Submenu as AnyComp, MenuItem, Separator };
-  else console.warn('[save-state-steam] menu do botão direito: peças do menu da Steam não encontradas');
-  partsCache.set(menu, parts);
-  return parts;
+  if (!warnedParts) console.warn('[save-state-steam] menu do botão direito: peças do menu da Steam não encontradas');
+  warnedParts = true;
+  return null;
 }
 
 /** Tira as coleções-status de "Adicionar a" / "Remover de". Se não sobrar nenhuma coleção
@@ -236,7 +225,7 @@ function StatusSubmenu(props: StatusSubmenuProps) {
 /** Chamado pelo patch 3 dentro do render do menu da Steam. */
 export function ContextMenuItems(p: ContextMenuProps): ReactNode[] | undefined {
   try {
-    const parts = menuParts(p?.menu, p?.submenuKey);
+    const parts = p ? menuParts(p) : null;
     markSeen('contextMenu', parts ? null : 'menu-parts');
     if (!parts) return undefined;
     const appids = (p.apps ?? []).map((a) => a?.appid).filter((id): id is number => typeof id === 'number');

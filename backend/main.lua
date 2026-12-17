@@ -10,7 +10,13 @@ local fs         = require("fs")
 local utils      = require("utils")
 
 -- Arquivo JS da Steam onde ficam a lista de jogos e a barra do botão Jogar.
--- Hoje é "sp.js"; "chunk~xxxx.js" cobre o nome usado em versões anteriores.
+-- Até a versão de dezembro de 2026 era o "sp.js" (webpack). Desde então a Steam carrega módulos ES,
+-- e o mesmo código fica num "chunk~xxxx.js" importado pelo library.js.
+--
+-- Os dois formatos convivem nos finds abaixo:
+--   webpack:    "texto"      (0,L.we)("Chave")    className:N().NomeDaClasse    (0,e.jsx)(M.Submenu,...)
+--   módulos ES: `texto`      AA(`Chave`)          className:gWr ou `aB3-x_`     (0,Y.jsx)(Wi,...)
+-- e os nomes minificados podem ter "$", por isso [\w$]+ em vez de \w+.
 local STEAM_UI_FILES = [=[(sp|chunk~[0-9a-f]+)\.js]=]
 
 local function get_patches()
@@ -20,11 +26,11 @@ local function get_patches()
         --    Depois:   ... , (0,e.jsx)(RowBadge,{item:Q}) ]
         --    E o ícone recebe ssArt: "banner" ou "cover" quando a linha deve mostrar essa imagem (o patch 4 usa).
         {
-            find = [=[children:\[\(0,\w+\.jsx\)\(\w+,\{item:\w+\}\),\(0,\w+\.jsx\)\(\w+,\{item:\w+\}\),\(0,\w+\.jsx\)\(\w+,\{item:\w+\}\)\]]=],
+            find = [=[children:\[\(0,[\w$]+\.jsx\)\([\w$]+,\{item:[\w$]+\}\),\(0,[\w$]+\.jsx\)\([\w$]+,\{item:[\w$]+\}\),\(0,[\w$]+\.jsx\)\([\w$]+,\{item:[\w$]+\}\)\]]=],
             file = STEAM_UI_FILES,
             transforms = {
                 {
-                    match   = [=[\(0,(\w+)\.jsx\)\((\w+),\{item:(\w+)\}\)\]]=],
+                    match   = [=[\(0,([\w$]+)\.jsx\)\(([\w$]+),\{item:([\w$]+)\}\)\]]=],
                     replace = [=[(0,\1.jsx)(\2,{item:\3}),(0,\1.jsx)((window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.RowBadge||(()=>null),{item:\3})]]=],
                 },
                 {
@@ -34,13 +40,14 @@ local function get_patches()
             },
         },
         -- 2) Seletor de status na barra do botão Jogar (página do jogo),
-        --    como primeiro item do grupo de botões da direita.
+        --    como primeiro item do grupo de botões da direita (AppButtonsContainer no webpack; nos
+        --    módulos ES a classe é só um nome, e o par {...this.props} + {overview} identifica o grupo).
         {
-            find = [=[className:\w+\(\)\.AppButtonsContainer,children:\[\(0,\w+\.jsx\)\(\w+,\{\.\.\.this\.props\}\),\(0,\w+\.jsx\)\(\w+,\{overview:\w+,]=],
+            find = [=[className:[\w$]+(?:\(\)\.AppButtonsContainer)?,children:\[\(0,[\w$]+\.jsx\)\([\w$]+,\{\.\.\.this\.props\}\),\(0,[\w$]+\.jsx\)\([\w$]+,\{overview:[\w$]+,]=],
             file = STEAM_UI_FILES,
             transforms = {
                 {
-                    match   = [=[children:\[\(0,(\w+)\.jsx\)\((\w+),\{\.\.\.this\.props\}\),\(0,(\w+)\.jsx\)\((\w+),\{overview:(\w+),]=],
+                    match   = [=[children:\[\(0,([\w$]+)\.jsx\)\(([\w$]+),\{\.\.\.this\.props\}\),\(0,([\w$]+)\.jsx\)\(([\w$]+),\{overview:([\w$]+),]=],
                     replace = [=[children:[(0,\1.jsx)((window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.StatusPicker||(()=>null),{overview:\5}),(0,\1.jsx)(\2,{...this.props}),(0,\3.jsx)(\4,{overview:\5,]=],
                 },
             },
@@ -50,13 +57,15 @@ local function get_patches()
         --                          Remove.length>0&&jsx(Submenu,{label,children:Remove}),
         --    Depois: ...(ContextMenuItems?.({...}) ?? [os dois submenus originais]),
         --    Se o plugin não carregar (ou der erro), a Steam mostra o menu original.
+        --    O Submenu vai como componente (M.Submenu no webpack, Wi nos módulos ES); MenuItem e o
+        --    separador a extensão tira dos itens de rgCanAdd, que a Steam monta com eles.
         {
-            find = [=[\w+\.length>0&&\(0,\w+\.jsx\)\(\w+\.\w+,\{label:\(0,\w+\.\w+\)\("AddToCollection",\w+\.length\),children:\w+\}\),\w+\.length>0&&\(0,\w+\.jsx\)\(\w+\.\w+,\{label:\(0,\w+\.\w+\)\("RemoveFromCollection",\w+\.length\),children:\w+\}\),]=],
+            find = [=[[\w$]+\.length>0&&\(0,[\w$]+\.jsx\)\([\w$.]+,\{label:(?:\(0,[\w$.]+\)|[\w$]+)\(["`]AddToCollection["`],[\w$]+\.length\),children:[\w$]+\}\),[\w$]+\.length>0&&\(0,[\w$]+\.jsx\)\([\w$.]+,\{label:(?:\(0,[\w$.]+\)|[\w$]+)\(["`]RemoveFromCollection["`],[\w$]+\.length\),children:[\w$]+\}\),]=],
             file = STEAM_UI_FILES,
             transforms = {
                 {
-                    match   = [=[(\w+)\.length>0&&\(0,(\w+)\.jsx\)\((\w+)\.(\w+),\{label:(\(0,\w+\.\w+\)\("AddToCollection",(\w+)\.length\)),children:\w+\}\),(\w+)\.length>0&&\(0,\w+\.jsx\)\(\w+\.\w+,\{label:(\(0,\w+\.\w+\)\("RemoveFromCollection",\w+\.length\)),children:\w+\}\),]=],
-                    replace = [=[...((window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.ContextMenuItems?.({apps:\6,rgCanAdd:\1,rgCanRemove:\7,menu:\3,submenuKey:"\4",addLabel:\5,removeLabel:\8})??[\1.length>0&&(0,\2.jsx)(\3.\4,{label:\5,children:\1}),\7.length>0&&(0,\2.jsx)(\3.\4,{label:\8,children:\7})]),]=],
+                    match   = [=[([\w$]+)\.length>0&&\(0,([\w$]+)\.jsx\)\(([\w$.]+),\{label:((?:\(0,[\w$.]+\)|[\w$]+)\(["`]AddToCollection["`],([\w$]+)\.length\)),children:[\w$]+\}\),([\w$]+)\.length>0&&\(0,[\w$]+\.jsx\)\([\w$.]+,\{label:((?:\(0,[\w$.]+\)|[\w$]+)\(["`]RemoveFromCollection["`],[\w$]+\.length\)),children:[\w$]+\}\),]=],
+                    replace = [=[...((window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.ContextMenuItems?.({apps:\5,rgCanAdd:\1,rgCanRemove:\6,submenu:\3,addLabel:\4,removeLabel:\7})??[\1.length>0&&(0,\2.jsx)(\3,{label:\4,children:\1}),\6.length>0&&(0,\2.jsx)(\3,{label:\7,children:\6})]),]=],
                 },
             },
         },
@@ -67,7 +76,7 @@ local function get_patches()
         --    texto da linha).
         --    Original: if(!Show)return null;let el=jsx(AssetImage,{app,eAssetType:Icon,className:GameIcon});return Busy(s)?jsx(Ring,...):el
         {
-            find = [=["library_display_icon_in_game_list"\);if\(![\w$]+\)return null;let [\w$]+=\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{app:[\w$]+,eAssetType:[\w$]+\.[\w$]+,className:[\w$]+\(\)\.GameIcon\}\);return [\w$]+\([\w$]+\)\?]=],
+            find = [=[["`]library_display_icon_in_game_list["`]\);if\(![\w$]+\)return null;let [\w$]+=\(0,[\w$]+\.jsx\)\([\w$.]+,\{app:[\w$]+,eAssetType:[\w$.]+,className:[\w$]+(?:\(\)\.GameIcon)?\}\);return [\w$]+\([\w$]+\)\?]=],
             file = STEAM_UI_FILES,
             transforms = {
                 {
@@ -75,7 +84,7 @@ local function get_patches()
                     replace = [=[if(!\1&&!arguments[0].ssArt)return null;]=],
                 },
                 {
-                    match   = [=[eAssetType:([\w$]+\.[\w$]+),className:([\w$]+\(\)\.GameIcon)\}\)]=],
+                    match   = [=[eAssetType:([\w$.]+),className:([\w$]+(?:\(\)\.GameIcon)?)\}\)]=],
                     replace = [=[eAssetType:arguments[0].ssArt?(arguments[0].ssArt==="cover"?0:3):\1,className:(arguments[0].ssArt&&(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.rowArtClass?.(\2,arguments[0].ssArt))||\2,neverShowTitle:!!arguments[0].ssArt})]=],
                 },
                 {
@@ -102,11 +111,11 @@ local function get_patches()
         --    Original: children:Ready&&jsx("div",{className:ShowingReadyToPlay,children:...})
         --    Depois:   children:[Ready&&jsx(...),jsx(CoverSizePicker,{})]
         {
-            find = [=[className:[\w$]+\(\)\.CollectionOptionsRightJustified,children:[\w$]+&&\(0,[\w$]+\.jsx\)\("div",\{className:[\w$]+\(\)\.ShowingReadyToPlay,children:\(0,[\w$]+\.[\w$]+\)\("#GameList_View_ShowingOnlyReadyToPlay"\)\}\)]=],
+            find = [=[children:[\w$]+&&\(0,[\w$]+\.jsx\)\(["`]div["`],\{className:(?:[\w$]+\(\)\.ShowingReadyToPlay|`[\w-]+`|[\w$]+),children:(?:\(0,[\w$.]+\)|[\w$]+)\(["`]#GameList_View_ShowingOnlyReadyToPlay["`]\)\}\)]=],
             file = STEAM_UI_FILES,
             transforms = {
                 {
-                    match   = [=[children:([\w$]+)&&\(0,([\w$]+)\.jsx\)\("div",\{className:([\w$]+\(\)\.ShowingReadyToPlay),children:(\(0,[\w$]+\.[\w$]+\)\("#GameList_View_ShowingOnlyReadyToPlay"\))\}\)]=],
+                    match   = [=[children:([\w$]+)&&\(0,([\w$]+)\.jsx\)\(["`]div["`],\{className:([\w$]+\(\)\.ShowingReadyToPlay|`[\w-]+`|[\w$]+),children:((?:\(0,[\w$.]+\)|[\w$]+)\(["`]#GameList_View_ShowingOnlyReadyToPlay["`]\))\}\)]=],
                     replace = [=[children:[\1&&(0,\2.jsx)("div",{className:\3,children:\4},"ready"),(0,\2.jsx)((window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.CoverSizePicker||(()=>null),{},"ss-cover-size")]]=],
                 },
             },
@@ -116,7 +125,7 @@ local function get_patches()
         --    Original: [jsx("div",{className:HomeBox,...}),jsx("div",{className:CollectionsButton,children:...(Collections,{})})]
         --    Depois:   [ ... , jsx(PanicButton,{}) ]
         {
-            find = [=[className:[\w$]+\(\)\.CollectionsButton,children:\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{children:\(0,[\w$]+\.jsx\)\([\w$]+\.[\w$]+,\{direction:"right",nDelayShowMS:240,toolTipContent:\(0,[\w$]+\.[\w$]+\)\("#GameList_View_Collections"\),children:\(0,[\w$]+\.jsx\)\([\w$]+,\{\}\)\}\)\}\)\}\)\]]=],
+            find = [=[className:(?:[\w$]+\(\)\.CollectionsButton|`[\w-]+`|[\w$]+),children:\(0,[\w$]+\.jsx\)\([\w$.]+,\{children:\(0,[\w$]+\.jsx\)\([\w$.]+,\{direction:["`]right["`],nDelayShowMS:240,toolTipContent:(?:\(0,[\w$.]+\)|[\w$]+)\(["`]#GameList_View_Collections["`]\),children:\(0,[\w$]+\.jsx\)\([\w$]+,\{\}\)\}\)\}\)\}\)\]]=],
             file = STEAM_UI_FILES,
             transforms = {
                 {
@@ -131,9 +140,10 @@ local function get_patches()
         --    Original: autorun(()=>{this.GetRowCount(),this.m_listRef.current&&...forceUpdateGrid()})
         --    Depois:   autorun(()=>{this.GetRowCount(),gameRowsChanged(this),this.m_listRef.current&&...})
         --    A Steam ainda traz uma cópia antiga desta lista num chunk, escrita como autorun((()=>{...})).
-        --    O find pede o formato do sp.js, o mesmo arquivo onde o patch 5 encaixa.
+        --    O find pede autorun(()=>…: (0,x.autorun)(()=> no webpack, ot(()=> nos módulos ES, o mesmo
+        --    arquivo onde o patch 5 encaixa.
         {
-            find = [=[[\w$]+\)\(\(\)=>\{this\.GetRowCount\(\),this\.m_listRef\.current&&this\.m_listRef\.current\.forceUpdateGrid\(\)\}\)\)\}componentWillUnmount\(\)]=],
+            find = [=[[\w$]+\)?\(\(\)=>\{this\.GetRowCount\(\),this\.m_listRef\.current&&this\.m_listRef\.current\.forceUpdateGrid\(\)\}\)\)\}componentWillUnmount\(\)]=],
             file = STEAM_UI_FILES,
             transforms = {
                 {
@@ -145,15 +155,17 @@ local function get_patches()
         -- 9) Menu do sino. Chama o hook da lista original na Steam e passa os grupos
         --    ao filtro antes de renderizar as linhas, para não sobrar um cartão vazio.
         --    A lista nativa fica em um componente próprio, inclusive sem o plugin.
+        --    webpack: const{...}=e,r=(0,x.y)(),[i,a]=x.useState(!1) · módulos ES: let{...}=e,r=Xoa(),[i,a]=q.useState(!1)
+        --    A cópia nativa mantém o const ou let original.
         {
-            find = [=[function [\w$]+\([\w$]+\)\{const\{popupRef:[\w$]+,onVisibleCallback:[\w$]+\}=[\w$]+,[\w$]+=\(0,[\w$]+\.[\w$]+\)\(\),\[[\w$]+,[\w$]+\]=[\w$]+\.useState\(!1\)]=],
-            file = [=[\bsp\.js$]=],
+            find = [=[function [\w$]+\([\w$]+\)\{(?:const|let)\{popupRef:[\w$]+,onVisibleCallback:[\w$]+\}=[\w$]+,[\w$]+=(?:\(0,[\w$.]+\)|[\w$]+)\(\),\[[\w$]+,[\w$]+\]=[\w$]+\.useState\(!1\)]=],
+            file = STEAM_UI_FILES,
             transforms = {
                 {
-                    match   = [=[function ([\w$]+)\(([\w$]+)\)\{const(\{popupRef:[\w$]+,onVisibleCallback:[\w$]+\}=[\w$]+),([\w$]+)=(\(0,[\w$]+\.[\w$]+\)\(\)),(\[[\w$]+,[\w$]+\]=([\w$]+)\.useState\(!1\))]=],
+                    match   = [=[function ([\w$]+)\(([\w$]+)\)\{(const|let)(\{popupRef:[\w$]+,onVisibleCallback:[\w$]+\}=[\w$]+),([\w$]+)=((?:\(0,[\w$.]+\)|[\w$]+)\(\)),(\[[\w$]+,[\w$]+\]=([\w$]+)\.useState\(!1\))]=],
                     -- O Millennium substitui com o regex do Rust: "\1S..." seria o grupo "1S...", não o 1.
                     -- Por isso o nome é SaveState_\1: depois de cada grupo vem "(", "," ou ".".
-                    replace = [=[function \1(\2){const groups=\5,Filter=(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.NotificationMenu;return \7.createElement(Filter??SaveState_\1,{...\2,ssMenu:SaveState_\1,ssGroups:groups})}function SaveState_\1(\2){const\3,\4=\2.ssGroups,\6]=],
+                    replace = [=[function \1(\2){const groups=\6,Filter=(window.PLUGIN_LIST&&#{{self}})?.SaveStateHooks?.NotificationMenu;return \8.createElement(Filter??SaveState_\1,{...\2,ssMenu:SaveState_\1,ssGroups:groups})}function SaveState_\1(\2){\3\4,\5=\2.ssGroups,\7]=],
                 },
             },
         },

@@ -48,7 +48,34 @@ function rustReplace(text, re, replacement) {
   });
 }
 
-const files = fs.readdirSync(uiDir).filter((f) => f.endsWith('.js'));
+// A Steam deixa arquivos de builds antigos na pasta steamui. Nos módulos ES (desde dezembro de 2026) os
+// arquivos carregados citam uns aos outros pelo nome, a partir do index.html: só eles contam. No
+// webpack os chunks são montados por id, sem o nome no texto; aí todos os arquivos contam.
+const allFiles = fs.readdirSync(uiDir).filter((f) => f.endsWith('.js'));
+function loadedFiles() {
+  const seen = new Set();
+  const queue = fs.readdirSync(uiDir).filter((f) => f.endsWith('.html'));
+  while (queue.length) {
+    const f = queue.shift();
+    let src;
+    try {
+      src = fs.readFileSync(path.join(uiDir, f), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const [, name] of src.matchAll(/["'`(/]\.?\/?((?:sp|library|chunk~[0-9a-f]+)\.js)\b/g)) {
+      if (!seen.has(name) && allFiles.includes(name)) {
+        seen.add(name);
+        queue.push(name);
+      }
+    }
+  }
+  return [...seen].some((f) => f.startsWith('chunk~')) ? seen : new Set(allFiles);
+}
+const live = loadedFiles();
+const files = allFiles.filter((f) => live.has(f));
+const stale = allFiles.length - files.length;
+if (stale) console.log(`(${stale} arquivos .js da pasta steamui não são carregados por esta versão da Steam e ficam de fora)\n`);
 let ok = true;
 const patchedFiles = new Map();
 
@@ -89,9 +116,11 @@ patches.forEach((p, i) => {
 });
 
 // --- valida sintaxe do JS resultante ---
+// Módulo ES: tem import/export no nível de cima. Sem isso, é um arquivo do webpack (script comum).
+const isModule = (src) => /(?:^|[;}\n])\s*(?:import\s*[\w${*"'`]|export\s*[{*]|export\s+(?:default|const|let|var|function|class)\b)/.test(src);
 for (const [f, src] of patchedFiles) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'save-state-check-'));
-  const tmp = path.join(tempDir, f);
+  const tmp = path.join(tempDir, isModule(src) ? f.replace(/\.js$/, '.mjs') : f);
   fs.writeFileSync(tmp, src);
   try {
     execFileSync(process.execPath, ['--check', tmp], { stdio: 'pipe' });
@@ -109,6 +138,7 @@ for (const [f, src] of patchedFiles) {
 // frontend/patch-check.ts procura um marcador por patch no código das funções dos módulos da Steam
 // (webpackChunksteamui). Aqui o arquivo com patches roda numa sandbox sem Node (só define os módulos;
 // nenhum deles é executado) e a mesma busca é feita, para o diagnóstico não acusar falta à toa.
+// Nos módulos ES o diagnóstico lê o texto do arquivo, então basta o marcador estar no texto.
 const checkSource = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'patch-check.ts'), 'utf8');
 const markers = [...checkSource.matchAll(/\{ patch: (\d+), parts: \[[^\]]*\], marker: '([^']+)' \}/g)].map((m) => ({ patch: Number(m[1]), marker: m[2] }));
 if (markers.length !== patches.length) {
@@ -118,6 +148,10 @@ if (markers.length !== patches.length) {
 const vm = require('vm');
 const sources = [];
 for (const [f, src] of patchedFiles) {
+  if (isModule(src)) {
+    sources.push(src);
+    continue;
+  }
   const sandbox = { self: {} };
   try {
     vm.runInNewContext(src, sandbox, { timeout: 20000, filename: f });

@@ -93,7 +93,30 @@
     });
     return [ids, modules];
   };
-  window.webpackChunksteamui = [steamChunk([3714], location.hash === '#patches-missing' || location.hash === '#settings-unpatched' ? [] : PATCH_HOOKS)];
+  // #patches-esm: a Steam com módulos ES (desde dezembro de 2026). Não há webpackChunksteamui; o
+  // diagnóstico lê o texto dos arquivos chunk~xxxx.js que a página carregou. Aqui a lista de recursos e
+  // o fetch são simulados: esmFiles guarda o texto de cada arquivo e esmGate segura as leituras.
+  const esmFiles = new Map();
+  let esmGate = null;
+  if (location.hash === '#patches-esm') {
+    const realEntries = performance.getEntriesByType.bind(performance);
+    performance.getEntriesByType = (type) =>
+      type === 'resource' ? [...realEntries(type), ...[...esmFiles.keys()].map((name) => ({ name }))] : realEntries(type);
+    const realFetch = window.fetch.bind(window);
+    window.fetch = async (url, init) => {
+      const text = esmFiles.get(String(url));
+      if (text === undefined) return realFetch(url, init);
+      window.__esmReads = (window.__esmReads ?? 0) + 1;
+      if (esmGate) await esmGate;
+      return new Response(text, { status: 200 });
+    };
+  } else {
+    window.webpackChunksteamui = [steamChunk([3714], location.hash === '#patches-missing' || location.hash === '#settings-unpatched' ? [] : PATCH_HOOKS)];
+  }
+  // Texto de um arquivo de código da Steam: um trecho da biblioteca e o que cada patch inseriu.
+  const esmSource = (hookNames) =>
+    'import{a as q}from"./chunk~f025431ab0.js";function YHi(e){let{popupRef:t,onVisibleCallback:n}=e}' +
+    hookNames.map((name) => `;(window.PLUGIN_LIST&&window.PLUGIN_LIST["x"])?.SaveStateHooks?.${name}`).join('');
 
   // Backend Lua (backend/main.lua): as funções ---@ffi, com os argumentos na ordem.
   // mode: ok · empty (o Lua devolveu "", não gravou) · reject (erro no Lua: o Millennium rejeita a promessa)
@@ -442,7 +465,8 @@
     return { div, root, unmount: () => { root.unmount(); div.remove(); } };
   }
 
-  // Peças do menu da Steam que o patch 3 entrega (o módulo de menus e o nome do Submenu).
+  // Peças do menu da Steam: o patch 3 entrega o Submenu; MenuItem e o separador vêm nos itens de
+  // rgCanAdd, montados como a Steam monta (coleções, separador, "Nova coleção…").
   function Submenu({ label, children }) {
     return hs('section', { children: [h('header', { children: label }), h('div', { children })] });
   }
@@ -455,7 +479,16 @@
     }
   }
   const Separator = () => h('hr', { className: 'ContextMenuSeparator' });
-  const menuModule = { Submenu, MenuItem, Separator };
+  const nativeItem = (key, children) => h(MenuItem, { children }, key);
+  /** O que o patch 3 passa: o Submenu e os itens nativos de "Adicionar a" (as coleções em `addTo`). */
+  const steamMenu = (addTo = []) => ({
+    submenu: Submenu,
+    rgCanAdd: [
+      ...addTo.map((c) => nativeItem('add-to-' + c.id, c.displayName)),
+      h(Separator, {}, 'add-all-to-new-separator'),
+      nativeItem('add-all-to-new', 'Nova coleção…'),
+    ],
+  });
 
   // Painel de configurações e as linhas do diagnóstico.
   const settingsPanel = () => window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS[window.__PLUGIN_ID];
@@ -493,7 +526,6 @@
 
   async function testContextMenu(check, H) {
     // Mesmas entradas que o patch recebe, com os submenus e itens nativos simulados.
-    const nativeItem = (key, children) => h(MenuItem, { children }, key);
     const playing = byName('PLAYING');
     const backlog = byName('BACKLOG');
     const playingId = firstOf('PLAYING');
@@ -501,9 +533,7 @@
     const extra = new StaticCollection('uc-test-context-menu', 'COLEÇÃO COMUM', [playingId, backlogId]);
     cols.push(extra);
     const props = {
-      menu: menuModule,
-      submenuKey: 'Submenu',
-      rgCanAdd: [nativeItem('add-to-' + backlog.id, 'BACKLOG'), nativeItem('add-all-to-new', 'Nova coleção…')],
+      ...steamMenu([backlog]),
       rgCanRemove: [nativeItem('remove-from-' + playing.id, 'PLAYING')],
       addLabel: 'Adicionar a',
       removeLabel: 'Remover de',
@@ -517,7 +547,13 @@
     const labels = (m) => [...m.div.querySelectorAll('header')].map((el) => el.textContent);
 
     check('menu mantém o original sem seleção ou componentes nativos', H.ContextMenuItems({ ...props, apps: [] }) === undefined &&
-      H.ContextMenuItems({ ...props, apps: [ov(playingId)], menu: undefined }) === undefined);
+      H.ContextMenuItems({ ...props, apps: [ov(playingId)], submenu: undefined }) === undefined &&
+      H.ContextMenuItems({ ...props, apps: [ov(playingId)], rgCanAdd: [], rgCanRemove: [] }) === undefined);
+    // Sem coleções o usuário não tem o separador: o menu Status sai sem as linhas entre os grupos.
+    const bare = open([playingId], { rgCanAdd: [nativeItem('add-all-to-new', 'Nova coleção…')] });
+    check('sem o separador da Steam, o menu Status continua, sem as linhas', bare.div.querySelectorAll('.ss-ctx-item').length === STATUS_NAMES.length + 1 &&
+      bare.div.querySelectorAll('hr').length === 0);
+    bare.unmount();
     let m = open([playingId]);
     const names = [...m.div.querySelectorAll('.ss-ctx-name')].map((el) => el.textContent);
     check('menu Status mostra os itens na ordem esperada', names.join('|') === [...STATUS_NAMES, 'Sem status'].join('|'), names.join(', '));
@@ -2170,7 +2206,7 @@
     document.getElementById('results').remove();
     const apps = [ov(firstOf('PLAYING')), ov(firstOf('BACKLOG'))];
     const root = RDC.createRoot(document.getElementById('root'));
-    const items = hooks().ContextMenuItems({ apps, menu: menuModule, submenuKey: 'Submenu' });
+    const items = hooks().ContextMenuItems({ apps, ...steamMenu([byName('BACKLOG')]) });
     RD.flushSync(() => root.render(h('div', { className: 'h-context', children: items })));
   }
 
@@ -2349,6 +2385,75 @@
     document.getElementById('results').textContent = out.join('\n');
   }
 
+  // A Steam com módulos ES (#patches-esm): sem webpackChunksteamui, o diagnóstico lê o texto dos
+  // arquivos de código que a página carregou e só afirma o que o texto prova.
+  async function runEsmPatchTests() {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    const show = async () => {
+      const s = mount(settingsPanel().content);
+      await wait();
+      await openDiag(s.div);
+      return s;
+    };
+    const fileUrl = (hash) => `https://steamloopback.host/chunk~${hash}.js?contenthash=x`;
+    const patches = (s) => diagOf(s.div, 'Patches na Steam');
+    const picker = (s) => diagOf(s.div, 'Seletor do jogo');
+
+    check('módulos ES: sem webpackChunksteamui na página', !('webpackChunksteamui' in window));
+    let s = await show();
+    check('nenhum arquivo da Steam carregado: Sem checagem, e as partes em Aguardando',
+      patches(s)?.value === 'Sem checagem' && picker(s)?.value === 'Aguardando', `${JSON.stringify(patches(s))} | ${picker(s)?.value}`);
+    s.unmount();
+
+    // Um arquivo da biblioteca sem nenhum marcador: pode ser uma cópia sem os patches, então não acusa.
+    let release;
+    esmGate = new Promise((r) => {
+      release = r;
+    });
+    esmFiles.set(fileUrl('a1b2c3d401'), esmSource([]));
+    esmFiles.set('https://steamloopback.host/library.js?contenthash=x', esmSource(PATCH_HOOKS));
+    s = await show();
+    check('enquanto lê os arquivos: Carregando', patches(s)?.tone === 'waiting' && patches(s)?.value === 'Carregando', JSON.stringify(patches(s)));
+    release();
+    esmGate = null;
+    await wait(80);
+    check('lido sem nenhum marcador: Sem checagem, sem acusar falta, e o painel atualiza sozinho',
+      patches(s)?.value === 'Sem checagem' && picker(s)?.value === 'Aguardando', `${JSON.stringify(patches(s))} | ${picker(s)?.value}`);
+    check('só os arquivos chunk~ e sp.js da Steam são lidos (library.js não)', window.__esmReads === 1, String(window.__esmReads));
+    s.unmount();
+
+    // A Steam carrega outro arquivo, com 7 dos 9 patches: falta o tamanho das capas e o sino.
+    esmFiles.set(fileUrl('a1b2c3d402'), esmSource(PATCH_HOOKS.filter((n) => n !== 'CoverSizePicker' && n !== 'NotificationMenu')));
+    s = await show();
+    await wait(80);
+    check('com marcadores no texto: mostra quantos entraram', patches(s)?.tone === 'error' && patches(s)?.value === '7 de 9', JSON.stringify(patches(s)));
+    check('com marcadores no texto: só o tamanho das capas fica Não aplicado',
+      diagOf(s.div, 'Tamanho das capas')?.value === 'Não aplicado' && picker(s)?.value === 'Aguardando', `${diagOf(s.div, 'Tamanho das capas')?.value} | ${picker(s)?.value}`);
+    check('cada arquivo é lido uma vez só', window.__esmReads === 2, String(window.__esmReads));
+    s.unmount();
+
+    esmFiles.set(fileUrl('a1b2c3d403'), esmSource(['CoverSizePicker', 'NotificationMenu']));
+    s = await show();
+    await wait(80);
+    check('com todos os patches no texto: Ativo', patches(s)?.tone === 'ok' && patches(s)?.value === 'Ativo', JSON.stringify(patches(s)));
+    s.unmount();
+
+    esmFiles.set(fileUrl('a1b2c3d404'), esmSource([]));
+    s = await show();
+    await wait(80);
+    check('depois de achar todos, não lê mais nada', patches(s)?.value === 'Ativo' && window.__esmReads === 3, String(window.__esmReads));
+    s.unmount();
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
   // Painel de configurações em quatro estados, dentro de uma imitação do drawer do Millennium (harness.css).
   //   settings-fresh: Steam acabou de abrir (diagnóstico recolhido)
   //   settings: tudo funcionando, com os detalhes, a lista de jogos adultos abertos e o CSV salvo
@@ -2370,14 +2475,14 @@
         children: [
           h(Row, { key: 'row', appid, installed: true }),
           h(H.StatusPicker, { key: 'picker', overview: { appid } }),
-          h(R.Fragment, { key: 'menu', children: H.ContextMenuItems({ menu: menuModule, submenuKey: 'Submenu', apps: [{ appid }] }) }),
+          h(R.Fragment, { key: 'menu', children: H.ContextMenuItems({ ...steamMenu(), apps: [{ appid }] }) }),
         ],
       }));
       seen.unmount();
     }
     if (mode === 'settings-problems') {
       mount(h(H.RowBadge, { item: brokenItem })).unmount();
-      H.ContextMenuItems({ menu: { Submenu }, submenuKey: 'Submenu', apps: [{ appid }] });
+      H.ContextMenuItems({ submenu: Submenu, apps: [{ appid }] });
     }
     const root = RDC.createRoot(document.getElementById('root'));
     RD.flushSync(() => root.render(h('div', { className: 'h-settings', children: settingsPanel().content })));
@@ -2423,6 +2528,7 @@
     setTimeout(() => {
       if (mode === 'test') runTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'patches-missing') runPatchTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else if (mode === 'patches-esm') runEsmPatchTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'scores-locked') runScoreLockTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('start-hidden')) runStartTests(mode).catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('settings')) renderSettings(mode);
