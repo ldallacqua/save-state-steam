@@ -7,7 +7,16 @@
 // conta pela mesma configuração quando esconde os jogos ao abrir a Steam.
 import { pluginConfig, subscribePluginConfig } from 'millennium';
 import { STORE_STATUS_CONFIG_KEY, parseStoreStatus, type StoreStatus } from '../shared/adult-content';
-import { getAdultFilterState, getHideOnStartInfo, isHidingAdult, isHidingOnStart } from './adult-filter';
+import {
+  canReadPrivate,
+  getAdultFilterState,
+  getHideOnStartInfo,
+  getPrivateGames,
+  getPrivateHookState,
+  isHidingAdult,
+  isHidingOnStart,
+  isHidingPrivate,
+} from './adult-filter';
 import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
@@ -281,6 +290,23 @@ function adultCheck(): Check {
   return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: text.active } : { id: 'adult', label, tone: 'off', value: common.off };
 }
 
+// Jogos privados: lidos do appStore (BIsAppPrivate) e acompanhados pelo gancho em UpdatePrivateApps.
+// A nota leva só quantos são, nunca quais.
+function privateCheck(): Check {
+  const id = 'private';
+  const label = labels.private;
+  if (!isHidingPrivate()) return { id, label, tone: 'off', value: common.off };
+  const state = getAdultFilterState();
+  if (state === 'pending') return { id, label, tone: 'waiting', value: text.loading };
+  if (state === 'failed') return { id, label, tone: 'error', value: text.unavailable, hint: text.adultUnavailable };
+  if (!canReadPrivate()) return { id, label, tone: 'error', value: text.unavailable, hint: text.privateUnavailable, note: 'no-private-set' };
+  const note = `private=${getPrivateGames().length}`;
+  if (getPrivateHookState() === 'failed') {
+    return { id, label, tone: 'warn', value: text.partial, hint: text.privateLive, note: `${note} no-update-hook` };
+  }
+  return { id, label, tone: 'ok', value: text.active, note };
+}
+
 // ---------- Esconder ao abrir a Steam (backend) ----------
 // O backend grava a hora em que escondeu os jogos. Vale se for desta sessão: entre o backend e o
 // frontend carregarem, a Steam leva segundos, no máximo alguns minutos.
@@ -410,6 +436,7 @@ export function getChecks(): Check[] {
     safe('autoPlay', autoPlayCheck),
     safe('autoHold', autoHoldCheck),
     safe('adult', adultCheck),
+    safe('private', privateCheck),
     safe('notifications', () => surfaceCheck('notifications')),
     safe('store', storeCheck),
     safe('hideOnStart', hideOnStartCheck),

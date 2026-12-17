@@ -5,7 +5,18 @@
 // (em vez de um card por item) e detalhes sob demanda.
 import { DialogButton, Dropdown, Field, Toggle } from 'millennium';
 import { FocusEvent, MouseEvent as ReactMouseEvent, useEffect, useState, useSyncExternalStore } from 'react';
-import { getAdultGames, isAdultFilterAvailable, isHidingAdult, isHidingOnStart, setHideAdult, setHideOnStart } from './adult-filter';
+import {
+  getAdultGames,
+  getPrivateGames,
+  isAdultFilterAvailable,
+  isHidingAdult,
+  isHidingOnStart,
+  isHidingPrivate,
+  isPrivateFilterAvailable,
+  setHideAdult,
+  setHideOnStart,
+  setHidePrivate,
+} from './adult-filter';
 import {
   AUTO_HOLD_DAYS,
   findAutoHoldStatuses,
@@ -194,7 +205,7 @@ function ExportSection() {
         : view.kind === 'loading' ? text.csvLoading
           : view.kind === 'copied' ? text.csvCopied
             : view.kind === 'copy-failed' ? text.csvCopyFailed
-              : `${text.exportDescription} ${text.exportLeavesOut(isHidingAdult())}`;
+              : `${text.exportDescription} ${text.exportLeavesOut(isHidingAdult(), isHidingAdult() && isHidingPrivate())}`;
 
   const description = (
     <div ref={styleRef}>
@@ -355,6 +366,44 @@ function AdultSection() {
 }
 
 // =====================================================================
+// Esconder também os privados: os que o usuário marcou como privados na Steam somem com os adultos
+// =====================================================================
+function PrivateSection() {
+  const [showList, setShowList] = useState(false);
+  const available = isPrivateFilterAvailable();
+  const on = isHidingPrivate();
+  const games = available ? getPrivateGames() : [];
+
+  const description = !available ? (
+    text.privateUnavailable
+  ) : (
+    <div ref={styleRef}>
+      {text.privateDescription}
+      {games.length === 0 ? (
+        <> {text.noPrivateGames}</>
+      ) : (
+        <button type="button" className="ss-set-link" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
+          {showList ? text.hideAdultList : text.showAdultList(games.length)}
+        </button>
+      )}
+      {showList && games.length > 0 && (
+        <ul className="ss-set-games" aria-label={text.privateList}>
+          {games.map((g) => (
+            <li key={g.appid}>{g.name}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
+  return (
+    <Field label={text.hidePrivate} description={description}>
+      <Toggle value={on} disabled={!available && !on} onChange={setHidePrivate} />
+    </Field>
+  );
+}
+
+// =====================================================================
 // Esconder ao abrir a Steam: cada sessão começa com os jogos adultos escondidos
 // =====================================================================
 function HideOnStartSection() {
@@ -483,6 +532,7 @@ export function SettingsPanel() {
       <ExportSection />
       <RowArtSection />
       <AdultSection />
+      <PrivateSection />
       <HideOnStartSection />
       <DiagnosticsSection />
     </>
