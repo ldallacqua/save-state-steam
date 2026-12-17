@@ -21,7 +21,7 @@ import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
 import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
 import { strings } from './localization';
-import { getPatchScan, missingPatchesFor } from './patch-check';
+import { getPatchScan, missingPatchesFor, subscribePatchScan } from './patch-check';
 import { readPreference } from './preferences';
 import { hasSteamKeyboardPause } from './steam-keyboard';
 
@@ -106,6 +106,9 @@ export function reportRenderError(surface: Surface, error: unknown) {
   changed();
 }
 
+// Nos módulos ES a checagem dos patches lê os arquivos da Steam aos poucos: o painel atualiza no fim.
+subscribePatchScan(changed);
+
 export function subscribeDiagnostics(l: () => void): () => void {
   listeners.add(l);
   return () => {
@@ -188,12 +191,13 @@ function rowArtCheck(): Check {
 }
 
 // ---------- patches no código da Steam ----------
-// Todos ausentes: o Millennium serviu o sp.js original (patch inválido, ou a Steam abriu sem eles).
+// Todos ausentes: o Millennium serviu o arquivo original (patch inválido, ou a Steam abriu sem eles).
 // Alguns ausentes: a Steam mudou e esses patches não encaixam mais.
 function patchesCheck(): Check {
   const id = 'patches';
   const label = labels.patches;
   const s = getPatchScan();
+  if (s.state === 'unknown' && s.reason === 'pending') return { id, label, tone: 'waiting', value: text.loading };
   if (s.state === 'unknown') return { id, label, tone: 'off', value: text.patchesNotChecked, note: s.reason };
   if (s.state === 'ok') return { id, label, tone: 'ok', value: text.active, note: `${s.applied}/${s.total}` };
   const none = s.applied === 0;
