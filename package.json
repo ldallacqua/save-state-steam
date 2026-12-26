@@ -25,7 +25,7 @@
     "react-dom": "^19.1.1",
     "typescript": "^5.9.3"
   },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Collection-based game statuses in the Steam desktop library.",
   "repository": {
     "url": "git+https://github.com/ldallacqua/save-state.git",
