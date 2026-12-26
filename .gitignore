@@ -3,6 +3,8 @@ node_modules/
 dist/
 test/out/
 frontend/*.generated.ts
+# written by starlight on npm ci
+webkit/tsconfig.json
 .env
 .env.*
 *.log

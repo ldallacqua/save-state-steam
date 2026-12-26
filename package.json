@@ -28,7 +28,8 @@
   "version": "0.2.0",
   "description": "Collection-based game statuses in the Steam desktop library.",
   "repository": {
-    "url": "git+https://github.com/ldallacqua/save-state-steam.git",
+    "url": "git+https://github.com/ldallacqua/save-state.git",
+    "directory": "steam-plugin",
     "type": "git"
   },
   "engines": {

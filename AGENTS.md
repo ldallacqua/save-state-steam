@@ -1,4 +1,6 @@
-# Working in this repository
+# Working on the Steam plugin
+
+This folder is a project of its own inside Save State's repository ([ADR 012](../docs/adr/012-steam-plugin-here.md)). Run every command here, in `steam-plugin/`, with npm. The repository's own [AGENTS.md](../AGENTS.md) decides branches, commits, pull requests and merging; for the code in this folder, this file does. Its rule that the browser tests are off is about the site's: `npm run verify` runs here for every change.
 
 These instructions apply to contributors using any editor, coding assistant, or model. The source of truth is the checked-in code and documentation. The development loop requires no AI-specific tooling, accounts, or credentials.
 

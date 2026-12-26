@@ -74,7 +74,7 @@ steam://millennium/settings/plugins/disable/io.github.ldallacqua.save-state-stea
 
 ## Develop
 
-Use Node.js 24 and npm on Windows or Linux x64. The test suite uses a headless Chromium browser and fictional data. It can run without an installed Steam client or account.
+The code lives in `steam-plugin/`, in [Save State's repository](https://github.com/ldallacqua/save-state/tree/main/steam-plugin). Run the commands there, in that folder. Use Node.js 24 and npm on Windows or Linux x64. The test suite uses a headless Chromium browser and fictional data. It can run without an installed Steam client or account.
 
 ```bash
 npm ci
