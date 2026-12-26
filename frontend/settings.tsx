@@ -58,6 +58,7 @@ import { canOpenFolder, exportGames, openFolder } from './export';
 import { getLibraryViewVersion, getRowArt, ROW_ART_MODES, RowArtMode, setRowArt, subscribeLibraryView } from './library-view';
 import { strings } from './localization';
 import { getSteamHiddenInfo, isHidingInSteam, setHideInSteam } from './steam-hidden';
+import { SyncSection } from './sync-settings';
 
 const { common, guide: guideText, settings: text } = strings;
 
@@ -531,7 +532,7 @@ function DiagnosticsSection() {
             {open ? text.hideDetails : text.details}
           </button>
         </div>
-        {checks.some((c) => c.tone === 'waiting') && <p className="ss-diag-tip">{strings.diagnostics.waitingTip}</p>}
+        {checks.some((c) => c.tone === 'waiting' && c.id !== 'scoreSync') && <p className="ss-diag-tip">{strings.diagnostics.waitingTip}</p>}
         {open && (
           <ul className="ss-diag-list">
             {checks.map((c) => (
@@ -562,6 +563,7 @@ export function SettingsPanel() {
       </Field>
       <AutoPlaySection />
       <AutoHoldSection />
+      <SyncSection />
       <CollectionsSection />
       <ExportSection />
       <RowArtSection />

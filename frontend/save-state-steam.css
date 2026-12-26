@@ -408,6 +408,29 @@
 
 .ss-export-warn { display: block; margin: 0 0 4px; color: var(--ss-on-hold-fg); }
 
+/* sincronizar com o Save State: a frase do estado, os botões e, embaixo, os links */
+.ss-sync { display: flex; flex-direction: column; gap: 8px; width: 100vw; max-width: 100%; min-width: 0; font: 12px/16px var(--ss-font); color: #8b929a; overflow-wrap: anywhere; }
+.ss-sync p { margin: 0; }
+.ss-sync .ss-set-note { margin-top: 0; }
+.ss-sync .ss-diag-status { align-items: baseline; white-space: normal; }
+.ss-sync-say:empty { margin-bottom: -8px; }
+.ss-sync-say:has(> [data-silent]) { margin-bottom: -8px; }
+.ss-sync-said { display: block; color: var(--ss-text); }
+.ss-sync-result { margin-top: 4px; }
+.ss-sync-actions { display: flex; flex-direction: column; gap: 6px; }
+.ss-sync-actions .ss-set-link { margin: 0; }
+.ss-sync-code {
+  padding: 10px 8px; border-radius: 3px; text-align: center; white-space: nowrap;
+  background: rgba(0,0,0,.28); border: 1px solid var(--ss-border); color: #fff;
+  font: 600 24px/32px Consolas, "Cascadia Mono", ui-monospace, monospace; letter-spacing: .12em;
+  user-select: text; -webkit-user-select: text; cursor: text;
+}
+.ss-sync-counts { margin: 0; padding: 0; list-style: none; }
+.ss-sync-counts li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.06); color: var(--ss-text); }
+.ss-sync-counts li:first-child { border-top: 0; }
+.ss-sync-counts b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; }
+.ss-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; user-select: none; -webkit-user-select: none; }
+
 /* ---------- context menu (Status submenu) ---------- */
 /* Steam's menu is #3d4450 and inverts to #dcdedf on hover. Everything here follows
    currentColor, except the icon/check, which use --ic/--ck and darken on hover.

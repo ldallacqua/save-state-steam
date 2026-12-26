@@ -82,13 +82,34 @@ The score chip sits beside the status chip in the Play bar (`frontend/score-pick
 { "format": "save-state-steam/scores", "version": 1, "scores": { "440": { "score": 82, "at": 1765600000 } } }
 ```
 
-`at` is when the score last changed, in seconds, so a future sync can keep the most recent value. Removing a score removes its entry.
+`at` is when the score last changed, in seconds. Removing a score removes its entry.
 
 - **Loading.** The frontend calls `backend.load_scores` once at startup and retries once after two seconds if the backend fails. Millennium turns a returned string that is JSON into an object, so the parser accepts both forms. An empty string means the file does not exist yet.
 - **Saving.** Each change sends the whole file to `backend.save_scores`, which writes a `.tmp` file next to it and renames it over the old one. Writes run one at a time; changes made during a write go into the next write.
 - **When the file can't be read.** If the file is not valid JSON, the backend fails, or the file has a newer `version`, editing stays locked so the extension never overwrites scores it could not read. Opening the popover, or **Try again**, reads the file again. The diagnostics show the reason as a code and the number of scores, never the scores themselves.
 
 The sidebar badge tooltip adds the score to the status name.
+
+## Score sync with Save State
+
+**Sync scores with Save State** keeps scores the same here and on savestate.gg. It is off until someone connects. [ADR 013](../../docs/adr/013-steam-plugin-account.md) has the reasons and the site's side.
+
+| Part | Does |
+| --- | --- |
+| `sync_*` in `backend/main.lua` | Every call to the site, and the connection's key |
+| `frontend/score-merge.ts` | Decides what changes on each side. No Steam, network or clock in it. |
+| `frontend/score-sync.ts` | Connecting, when to sync, retries, and the state the card and the diagnostics show |
+| `frontend/sync-settings.tsx` | The card in the settings |
+
+- **Connecting.** The backend asks the site for a code and keeps the secret that goes with it. The card shows the code and opens `savestate.gg/connect` in the person's browser. Once it is allowed there, the backend is handed a key once and stores it in `account.json`, beside `scores.json`. The key opens scores only, goes only to the address that made it, and never reaches the frontend or the log.
+- **The first sync waits for a yes.** The card shows how many scores would change on each side. Before anything does, the backend copies the scores to `scores-before-sync-<date>-<time>.json`.
+- **Merging.** Three scores per game: here, on Save State now, and on Save State at the last sync (the base). When one side changed, the other follows. When both did, Save State's stays. A score missing here counts as cleared only if someone cleared it here (`cleared`), so a lost file never clears Save State. Games that aren't in Save State keep their score on this PC.
+- **`sync.json`** has the base, the cleared scores, the Steam user who connected, and the library's version. The base never gets ahead of `scores.json`: if the scores can't be saved, the sync stops there.
+- **When.** Three seconds after a score changes, five seconds after Steam starts, and at most every five minutes while the Library or the settings are used. Without an answer it tries again after 1, 5, then every 15 minutes. If the library's version hasn't changed, the site answers with nothing but that version.
+- **Paused** while another Steam user is signed in or the scores file can't be read. When the site no longer accepts the key, the backend deletes it and the card offers to connect again. Scores always stay.
+- The plugin's Lua handles one call at a time, so calls to the site go one by one and give up after 8 seconds. Steam itself doesn't wait for them.
+
+To try it against the site on this PC, start Steam with `SAVE_STATE_URL=http://localhost:<port>`. No other address is accepted.
 
 ## Preferences and adult filtering
 

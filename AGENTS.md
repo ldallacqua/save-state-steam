@@ -24,6 +24,7 @@ These instructions apply to contributors using any editor, coding assistant, or 
 | Integration diagnostics and the bug report | `frontend/diagnostics.ts`, `frontend/patch-check.ts` (whether the patches reached Steam) |
 | Game list CSV export | `frontend/export.ts`, `save_games_csv` in `backend/main.lua` |
 | Game scores: chip, popover and scores file | `frontend/score-picker.tsx`, `frontend/scores.ts`, `load_scores` and `save_scores` in `backend/main.lua` |
+| Score sync with Save State: the card, when to sync, merging, calls to the site | `frontend/sync-settings.tsx`, `frontend/score-sync.ts`, `frontend/score-merge.ts`, `sync_*` in `backend/main.lua` |
 | Automatic moves: to PLAYING on launch, and the pause to ON HOLD | `frontend/auto-hold.ts` |
 | Reproduction and behavior checks | `test/harness-runtime.js`, `test/fixtures/library.js`, `test/webkit-runtime.js` |
 
@@ -35,6 +36,7 @@ These instructions apply to contributors using any editor, coding assistant, or 
 - Report each new integration point to `frontend/diagnostics.ts` so the settings panel can show it. Keep game and collection names out of the copied report.
 - Keep the collection index and its invalidation together. A sync can replace members without changing the count. Add a focused regression case to the fixture suite when changing that behavior.
 - Keep `millennium.toml` as the source for the package ID. The old storage prefix remains only for migration and its tests. Preserve current preferences when migrating.
+- The Save State key stays in the Lua backend. Never return it to the frontend, log it, or send it anywhere but the site that made it.
 - Edit the CSS source and regenerate it through the scripts. Keep Steam files, live-library exports, browser profiles, bundles, and screenshots captured from personal accounts out of Git.
 
 ## Reporting verification

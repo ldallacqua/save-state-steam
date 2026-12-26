@@ -26,7 +26,7 @@ import { readPreference } from './preferences';
 import { getSteamHiddenInfo, isHidingInSteam } from './steam-hidden';
 import { hasSteamKeyboardPause } from './steam-keyboard';
 
-const { common, diagnostics: text, labels } = strings;
+const { common, diagnostics: text, labels, sync: syncText } = strings;
 
 // ---------- partes da UI inseridas pelos patches ----------
 export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize' | 'panicButton' | 'hotkey' | 'notifications';
@@ -430,6 +430,38 @@ function scoresCheck(): Check {
   return { id, label, tone: 'ok', value: text.active, note: `scores=${count}` };
 }
 
+// ---------- notas no Save State ----------
+// offline e file-write passam sozinhos ou têm a própria linha; ended, user e file param a sincronização.
+// O relatório nunca leva o nome da conta, o do PC nem o código.
+export type ScoreSyncKind = 'loading' | 'off' | 'on' | 'offline' | 'ended' | 'user' | 'file' | 'file-write';
+let scoreSync: ScoreSyncKind = 'loading';
+
+/** Chamado por score-sync.ts a cada mudança. */
+export function reportScoreSync(next: ScoreSyncKind) {
+  if (next === scoreSync) return;
+  scoreSync = next;
+  changed();
+}
+
+function scoreSyncCheck(): Check {
+  const id = 'scoreSync';
+  const label = labels.scoreSync;
+  switch (scoreSync) {
+    case 'loading':
+      return { id, label, tone: 'waiting', value: text.loading };
+    case 'off':
+      return { id, label, tone: 'off', value: common.off };
+    case 'on':
+      return { id, label, tone: 'ok', value: text.active };
+    case 'offline':
+      return { id, label, tone: 'waiting', value: text.loadingSurface, hint: syncText.offline, note: scoreSync };
+    default: {
+      const hint = { ended: syncText.ended, user: syncText.otherUser, file: text.syncWaitsForFile, 'file-write': syncText.fileUnsaved }[scoreSync];
+      return { id, label, tone: 'warn', value: text.paused, hint, note: scoreSync };
+    }
+  }
+}
+
 function keyboardCheck(): Check {
   const label = labels.keyboard;
   if (hasSteamKeyboardPause()) return { id: 'keyboard', label, tone: 'ok', value: text.active };
@@ -461,6 +493,7 @@ export function getChecks(): Check[] {
     safe('hideOnStart', hideOnStartCheck),
     safe('keyboard', keyboardCheck),
     safe('scores', scoresCheck),
+    safe('scoreSync', scoreSyncCheck),
     safe('export', exportCheck),
   ];
 }

@@ -7,3 +7,5 @@ const language = (steamLanguage || document.documentElement.lang || navigator.la
 const inPortuguese = language === 'brazilian' || language === 'portuguese' || language === 'pt' || language.startsWith('pt-');
 
 export const strings = inPortuguese ? portuguese : english;
+/** O idioma das páginas do Save State e das datas, no mesmo idioma dos textos. */
+export const locale = inPortuguese ? 'pt-BR' : 'en';

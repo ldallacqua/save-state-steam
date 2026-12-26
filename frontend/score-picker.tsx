@@ -5,6 +5,7 @@
 // Campo vazio ao sair volta para a nota salva: tirar a nota é só pelo botão "Remover nota".
 import { CSSProperties, Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { strings } from './localization';
+import { noticeLibraryUse } from './score-sync';
 import { getScore, getScoresFailure, getScoresState, getScoresVersion, loadScores, setScore, subscribeScores } from './scores';
 import { pauseSteamKeyboardSimulator } from './steam-keyboard';
 
@@ -58,6 +59,9 @@ export function ScoreChip({ appid, status }: { appid: number; status: string }) 
     alive.current = false;
     window.clearTimeout(timer.current);
   }, []);
+
+  // Olhando um jogo: hora de conferir se uma nota mudou no Save State.
+  useEffect(noticeLibraryUse, [appid]);
 
   const win = () => chipRef.current?.ownerDocument.defaultView ?? window;
   const clearTimer = () => {
@@ -208,6 +212,17 @@ export function ScoreChip({ appid, status }: { appid: number; status: string }) 
     setDraft(current === null ? '' : String(current));
     setMessage(current === null ? 'none' : null);
   }, [state]);
+
+  // A nota mudou no Save State com a janelinha aberta: acompanha, menos se a pessoa está mexendo nela.
+  const before = useRef(saved);
+  useEffect(() => {
+    const was = before.current;
+    before.current = saved;
+    if (!open || state !== 'ready' || was === saved || timer.current !== undefined) return;
+    if (draft !== (was === null ? '' : String(was))) return;
+    setDraft(saved === null ? '' : String(saved));
+    setMessage(saved === null ? 'none' : null);
+  }, [saved]);
 
   // Já visível: foco no número, selecionado para digitar por cima.
   useLayoutEffect(() => {

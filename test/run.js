@@ -14,7 +14,9 @@ const SHOTS = [
   { mode: 'visual', ready: menuOpen },
   { mode: 'conflict', ready: menuOpen },
   { mode: 'context', ready: '.ss-ctx-label', element: '.h-context' },
-  ...['settings-fresh', 'settings', 'settings-problems', 'settings-copy-failed', 'settings-unpatched', 'settings-steam-hidden', 'settings-steam-hidden-waiting', 'settings-steam-hidden-failed', 'settings-steam-hidden-stuck'].map((mode) => ({ mode, ready: settingsReady, element: '.h-settings' })),
+  ...['settings-fresh', 'settings', 'settings-problems', 'settings-copy-failed', 'settings-unpatched', 'settings-steam-hidden', 'settings-steam-hidden-waiting', 'settings-steam-hidden-failed', 'settings-steam-hidden-stuck',
+    ...['off', 'code', 'refused', 'too-many', 'unreachable', 'summary', 'nothing', 'postponed', 'synced', 'offline', 'other-user', 'ended', 'leaving'].map((screen) => 'settings-sync-' + screen),
+  ].map((mode) => ({ mode, ready: settingsReady, element: '.h-settings' })),
 ];
 
 async function verifyEnglish(browser) {
@@ -31,7 +33,7 @@ async function verifyEnglish(browser) {
     await open('settings-fresh');
     await page.locator(settingsReady).waitFor();
     assert.deepEqual(await page.locator('[data-field-label]').allTextContents(), [
-      'Exclusive status', 'Move to PLAYING on launch', 'Pause idle games',
+      'Exclusive status', 'Move to PLAYING on launch', 'Pause idle games', 'Sync scores with Save State',
       'Status collections', 'Export game list', 'Game list images', 'Hide adult games', 'Also hide private games', 'Hide on other devices', 'Hide when Steam starts', 'Diagnostics',
     ]);
     const privateCard = page.locator('[data-field]').filter({ has: page.getByText('Also hide private games', { exact: true }) });
@@ -92,7 +94,9 @@ async function verifyEnglish(browser) {
 /** Steam abrindo com "esconder ao abrir a Steam" ligado (com o backend agindo e sem ele), com o
  *  arquivo de notas ilegível, sem os patches e com os jogos também em Ocultos. */
 async function verifyStartHidden(browser) {
-  for (const mode of ['start-hidden', 'start-hidden-no-backend', 'scores-locked', 'patches-missing', 'patches-esm', 'steam-hidden']) {
+  await Promise.all([
+    'start-hidden', 'start-hidden-no-backend', 'scores-locked', 'patches-missing', 'patches-esm', 'steam-hidden', 'score-sync',
+  ].map(async (mode) => {
     const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error));
@@ -106,7 +110,7 @@ async function verifyStartHidden(browser) {
     } finally {
       await page.close();
     }
-  }
+  }));
 }
 
 /** Os marcadores que o diagnóstico procura (frontend/patch-check.ts) acompanham os patches do
@@ -146,6 +150,24 @@ async function verifyStore(browser) {
   }
 }
 
+/** A Biblioteca e o painel, com os textos em português. */
+async function verifyLibrary(browser) {
+  const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error));
+  try {
+    await page.goto(harness + '?LANGUAGE=brazilian#test');
+    // ~40 s numa máquina comum: alguns casos esperam timers reais (a releitura de 3 s da configuração, por exemplo).
+    await page.waitForFunction(() => document.title === 'PASS' || document.title === 'FAIL', null, { timeout: 60000 });
+    const result = await page.locator('#results').textContent();
+    console.log(result);
+    if (errors.length) throw new AggregateError(errors, 'Unhandled errors in the browser harness');
+    if (!result?.startsWith('ALL PASS')) process.exitCode = 1;
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const executablePath = process.env.CHROMIUM_PATH;
   const browser = await chromium.launch({ executablePath });
@@ -163,21 +185,9 @@ async function main() {
         }
       }
     } else {
-      const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
-      const errors = [];
-      page.on('pageerror', (error) => errors.push(error));
-      await page.goto(harness + '?LANGUAGE=brazilian#test');
-      // ~40 s numa máquina comum: alguns casos esperam timers reais (a releitura de 3 s da configuração, por exemplo).
-      await page.waitForFunction(() => document.title === 'PASS' || document.title === 'FAIL', null, { timeout: 60000 });
-      const result = await page.locator('#results').textContent();
-      console.log(result);
-      if (errors.length) throw new AggregateError(errors, 'Unhandled errors in the browser harness');
-      if (!result?.startsWith('ALL PASS')) process.exitCode = 1;
-      await page.close();
-      await verifyEnglish(browser);
-      await verifyStartHidden(browser);
       verifyPatchMarkers();
-      await verifyStore(browser);
+      // Páginas independentes, ao mesmo tempo: o tempo todo é o da mais demorada.
+      await Promise.all([verifyLibrary(browser), verifyEnglish(browser), verifyStartHidden(browser), verifyStore(browser)]);
     }
   } finally {
     await browser.close();

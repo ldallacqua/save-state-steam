@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added **Sync scores with Save State**, off until you connect. Connect your savestate.gg account from the extension settings with a code you allow on the site, and scores stay the same in both places. The first sync shows how many scores will change and waits for your OK, and a copy of your scores is kept from before it. If a score changed in both, Save State’s stays. Without a connection to the site, scores are saved on this PC and sent later.
 - Added `UP NEXT` as a recognized status, with its own icon and color, for the few games you picked to play soon. With **Move to PLAYING on launch** on, opening one moves it to `PLAYING`.
 - Renamed `TRASH` to `IGNORED` in the suggested setup, with a closed-eye icon in place of the trash can. `TRASH` is still recognized, and renaming the collection in Steam keeps its games and its status.
 - Reworded `MAYBE` in the suggested setup to games you might play someday, or at least give a quick try. The guide now also says that games with no status are the ones you have yet to sort.

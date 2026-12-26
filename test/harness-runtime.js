@@ -127,6 +127,22 @@
     'scores-locked': '{"format":"save-state-steam/scores","scores":{"900003":{"sco',
     'settings-problems': '{"format":"save-state-steam/scores","scores":{"900003":{"sco',
   };
+  // Sincronizar com o Save State: #score-sync e as telas #settings-sync-*.
+  const SYNC = /^#(settings|score)-sync/.test(location.hash);
+  const syncScores = { 900002: 80, 900003: 77, 900006: 40, 900010: 60, 900012: 55 };
+  if (SYNC) {
+    SCORES_AT_START[location.hash.slice(1)] = JSON.stringify({
+      format: 'save-state-steam/scores', version: 1,
+      scores: Object.fromEntries(Object.entries(syncScores).map(([id, score], i) => [id, { score, at: 1765000000 + i }])),
+    });
+  }
+  // O Save State de mentira. scores: os jogos de lá, com a nota ou null.
+  // 900003 igual · 900002 diferente · 900015 só lá · 900006 sem nota lá · 900010 e 900012 não estão lá · 1 não está na Steam
+  const site = {
+    version: 7, scores: { 1: 99, 900002: 90, 900003: 77, 900006: null, 900015: 66, 900016: null },
+    offline: false, revoked: false, tooMany: false, answer: 'waiting', name: 'Marina Alves', calls: [], sent: [], beforeSend: null,
+  };
+  window.__site = site;
   const backend = {
     mode: 'ok', saved: [],
     scoresFile: SCORES_AT_START[location.hash.slice(1)] ?? '', scoresRead: 'ok', scoresWrite: 'ok', scoreReads: 0, scoreWrites: 0,
@@ -157,7 +173,73 @@
       backend.scoreWrites++;
       return true;
     },
+    // Como backend/main.lua: {status, body}, já como objeto; 401 apaga a conexão.
+    sync_account: async () => (backend.connected ? { connected: true, name: site.name } : { connected: false }),
+    load_sync: async () => (backend.syncFile ? JSON.parse(backend.syncFile) : ''),
+    save_sync: async (json) => {
+      if (typeof json !== 'string') throw new Error('save_sync recebeu ' + typeof json);
+      backend.syncFile = json;
+      return true;
+    },
+    backup_scores: async () => {
+      if (backend.backup === false) return false;
+      backend.backups.push(backend.scoresFile);
+      return true;
+    },
+    sync_connect: async () => {
+      site.calls.push('connect');
+      if (site.offline) return { status: 0, body: null };
+      if (site.tooMany) return { status: 429, body: null };
+      site.answer = 'waiting';
+      return { status: 200, body: { code: 'BCDF-GHJK', expiresIn: 600, interval: 5, site: 'https://savestate.gg' } };
+    },
+    sync_connect_answer: async () => {
+      site.calls.push('answer');
+      if (site.offline) return { status: 0, body: null };
+      if (site.answer !== 'connected') return { status: 200, body: { state: site.answer } };
+      backend.connected = true;
+      return { status: 200, body: { state: 'connected', name: site.name } };
+    },
+    sync_disconnect: async () => {
+      site.calls.push('disconnect');
+      backend.connected = false;
+      return !site.offline;
+    },
+    sync_read: async (since) => {
+      site.calls.push('read ' + since);
+      await new Promise((r) => setTimeout(r, 5));
+      if (site.offline) return { status: 0, body: null };
+      if (site.revoked) {
+        backend.connected = false;
+        return { status: 401, body: null };
+      }
+      return { status: 200, body: { version: site.version, scores: since === site.version ? null : { ...site.scores } } };
+    },
+    sync_send: async (json) => {
+      site.calls.push('send');
+      const { known, changes } = JSON.parse(json);
+      site.beforeSend?.();
+      await new Promise((r) => setTimeout(r, 5));
+      if (site.offline) return { status: 0, body: null };
+      const upToDate = known === site.version;
+      const scores = {};
+      const missing = [];
+      for (const { app, was, score } of changes) {
+        if (!(app in site.scores)) {
+          missing.push(app);
+          continue;
+        }
+        if (site.scores[app] === was) {
+          site.scores[app] = score;
+          site.sent.push([app, score]);
+          site.version++;
+        }
+        scores[app] = site.scores[app];
+      }
+      return { status: 200, body: { version: upToDate ? site.version : null, scores, missing } };
+    },
   };
+  Object.assign(backend, { connected: false, syncFile: '', backups: [], backup: true });
   window.__backend = backend;
   const ffi = (plugin, route) => (...args) => plugin === window.__PLUGIN_ID && backendFunctions[route]
     ? backendFunctions[route](...args)
@@ -168,6 +250,7 @@
   // Versões fictícias para o relatório de diagnóstico (onde o Millennium e a Steam as publicam).
   const ENV = { millennium: '9.9.9-test', api: '1.1.2-test', steam: 1765000000, steamDate: 'Dec 1 2026', os: 'Windows 11' };
   window.__openedFolders = [];
+  window.__openedPages = [];
   window.PLUGIN_LIST = { core: { version: ENV.millennium } };
   window.MILLENNIUM_FRONTEND_LIB_VERSION = ENV.api;
   window.SteamClient = {
@@ -175,6 +258,7 @@
       GetSystemInfo: async () => ({ nSteamVersion: ENV.steam, sSteamBuildDate: ENV.steamDate, sOSName: ENV.os, sHostname: 'nao-deve-aparecer' }),
       // Abrir a pasta do CSV: só anota o pedido.
       OpenLocalDirectoryInSystemExplorer: (path) => window.__openedFolders.push(path),
+      OpenInSystemBrowser: (url) => window.__openedPages.push(url),
     },
   };
 
@@ -216,18 +300,20 @@
   const D = window.__DATA;
   const saves = [];
 
-  // Relógio dos modos steam-hidden: os intervalos longos (de 10 s para cima) só andam com advance().
+  // Relógio dos modos steam-hidden e de sincronização: os intervalos longos (de 10 s para cima; na
+  // sincronização, de 2 s) só andam com advance().
   let clockOffset = 0;
   const longTimers = new Map();
   const STEAM_HIDDEN = location.hash.includes('steam-hidden');
-  if (STEAM_HIDDEN) {
+  if (STEAM_HIDDEN || SYNC) {
+    const long = SYNC ? 2000 : 10_000;
     const realNow = Date.now.bind(Date);
     const realSet = window.setTimeout.bind(window);
     const realClear = window.clearTimeout.bind(window);
     let nextId = 1e9;
     Date.now = () => realNow() + clockOffset;
     window.setTimeout = (fn, ms = 0, ...args) => {
-      if (ms < 10_000) return realSet(fn, ms, ...args);
+      if (ms < long) return realSet(fn, ms, ...args);
       longTimers.set(++nextId, { fn, due: Date.now() + ms });
       return nextId;
     };
@@ -244,6 +330,8 @@
       t.fn();
     }
   };
+
+  window.__advance = advance;
 
   // ---------- jogos (CAppOverview do sp.js) ----------
   // BIsAppBlocked fica na classe base e pergunta ao Modo Família (aqui: desligado).
@@ -2496,6 +2584,275 @@
     document.getElementById('results').textContent = out.join('\n');
   }
 
+  const SYNC_LABEL = { pt: 'Sincronizar notas com o Save State', en: 'Sync scores with Save State' };
+  const syncCard = (root) => fieldOf(root, SYNC_LABEL.pt) ?? fieldOf(root, SYNC_LABEL.en);
+
+  // Conectar, conferir a primeira sincronização, sincronizar sozinho, os problemas e desconectar.
+  async function runSyncTests() {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    const H = hooks();
+    const backend = window.__backend;
+    const LABEL = SYNC_LABEL.pt;
+    await wait(300);
+    const m = mount(settingsPanel().content);
+    await openDiag(m.div);
+    const card = () => fieldOf(m.div, LABEL);
+    const status = () => card().querySelector('[role="status"]').textContent;
+    const buttons = () => [...card().querySelectorAll('button')].map((b) => b.textContent + (b.disabled ? ' (off)' : '')).join(' | ');
+    const press = async (label, ms = 80) => {
+      const b = [...card().querySelectorAll('button')].find((x) => x.textContent === label);
+      if (!b) throw new Error(`sem o botão ${label}: ${buttons()}`);
+      b.focus();
+      b.click();
+      await wait(ms);
+    };
+    const later = async (ms) => {
+      advance(ms);
+      await wait(80);
+    };
+    const file = () => Object.fromEntries(Object.entries(JSON.parse(backend.scoresFile).scores).map(([id, e]) => [id, e.score]));
+    const row = () => diagOf(m.div, 'Sincronizar notas');
+    const focused = () => document.activeElement?.textContent;
+    const rate = async (appid, n) => {
+      const p = mount(h(H.StatusPicker, { overview: { appid } }));
+      await wait();
+      p.div.querySelector('.ss-score').click();
+      await wait(120);
+      [...document.querySelectorAll('.ss-score-pop button')].find((b) => (n === null ? b.className === 'ss-sp-clear' : b.textContent === String(n))).click();
+      await wait(80);
+      p.unmount();
+      await wait(40);
+    };
+    const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+
+    check('sem conexão: explica, oferece conectar e não chama o Save State', /^Mantém as suas notas iguais/.test(card().querySelector('.ss-sync p').textContent) && buttons() === 'Conectar' && site.calls.length === 0, `${buttons()} · ${site.calls}`);
+    check('sem conexão: o diagnóstico diz Desligado', row()?.tone === 'off', JSON.stringify(row()));
+
+    await press('Conectar');
+    check('conectar: mostra o código e até quando vale', card().querySelector('.ss-sync-code')?.textContent === 'BCDF-GHJK' && /Vale até \d\d?:\d\d\. B C D F, G H J K$/.test(status()), status());
+    check('o leitor de tela ouve o código letra por letra', card().querySelector('[role="status"] .ss-sr').textContent.trim() === 'B C D F, G H J K' && !!card().querySelector('.ss-sync-code[aria-hidden]'));
+    check('a página abre no navegador da pessoa, com o código e no idioma da Steam', window.__openedPages.join() === 'https://savestate.gg/pt-BR/connect?code=BCDF-GHJK', window.__openedPages.join());
+    check('o foco segue para o primeiro botão da nova tela', focused() === 'Abrir o navegador de novo', focused());
+    await press('Abrir o navegador de novo');
+    check('Abrir de novo usa o mesmo código', window.__openedPages.length === 2 && site.calls.filter((c) => c === 'connect').length === 1);
+    await later(5000);
+    check('sem resposta ainda: continua esperando', /código/.test(status()) && site.calls.at(-1) === 'answer', site.calls.join());
+    m.unmount();
+    const again = mount(settingsPanel().content);
+    await wait(80);
+    check('fechar e abrir as configurações não perde o código', fieldOf(again.div, LABEL).querySelector('.ss-sync-code')?.textContent === 'BCDF-GHJK');
+    m.div = again.div;
+    m.unmount = again.unmount;
+    await openDiag(m.div);
+
+    await press('Cancelar');
+    const asked = site.calls.length;
+    await later(20_000);
+    check('cancelar volta ao começo e para de perguntar', buttons() === 'Conectar' && site.calls.length === asked, buttons());
+    await press('Conectar');
+    site.answer = 'refused';
+    await later(5000);
+    check('recusado no site: diz e oferece outro código', status() === 'O código foi recusado no site. Nada foi conectado.' && buttons() === 'Pedir um código novo', status());
+    await press('Pedir um código novo');
+    await later(601_000);
+    check('código vencido', status() === 'O código venceu.', status());
+    site.tooMany = true;
+    await press('Pedir um código novo');
+    check('tentativas demais: pede para esperar, sem insistir', /daqui a uma hora/.test(status()) && buttons() === 'Voltar', `${status()} ${buttons()}`);
+    site.tooMany = false;
+    await press('Voltar');
+    site.offline = true;
+    await press('Conectar');
+    check('sem rede ao conectar', /Não deu para falar/.test(status()) && buttons() === 'Tentar de novo', status());
+    site.offline = false;
+    await press('Tentar de novo');
+
+    // ---------- a primeira sincronização ----------
+    const before = backend.scoresFile;
+    site.answer = 'connected';
+    await later(5000);
+    const counts = () => [...card().querySelectorAll('.ss-sync-counts li')].map((li) => `${li.querySelector('span').textContent}: ${li.querySelector('b').textContent}`).join(' | ');
+    check('conectado: mostra em números o que a primeira sincronização vai fazer', counts() === 'Do Save State para a Steam: 1 | Da Steam para o Save State: 1 | Diferentes: vale a do Save State: 1 | Ficam neste PC: 2', counts());
+    check('o resumo não cita nenhum jogo, nem conta o que não está nesta Biblioteca', !Object.values(D.apps).some((a) => card().textContent.includes(a.name)) && /^Conectado como Marina Alves\./.test(status()), status());
+    check('nada mudou ainda, de nenhum lado', backend.scoresFile === before && site.sent.length === 0);
+    await press('Agora não');
+    check('Agora não: o foco vai para o botão principal', focused() === 'Ver o que vai mudar', focused());
+    await rate(900006, 50);
+    await later(60_000);
+    check('Agora não: nada é sincronizado, nem uma nota nova', site.sent.length === 0 && site.calls.at(-1) === 'read -1' && /Nada é sincronizado/.test(status()), `${site.calls.at(-1)} · ${status()}`);
+    check('ainda por confirmar: o diagnóstico diz Desligado', row()?.tone === 'off', JSON.stringify(row()));
+    await press('Ver o que vai mudar', 120);
+    backend.backup = false;
+    await press('Sincronizar notas', 120);
+    check('sem a cópia das notas, não sincroniza', site.sent.length === 0 && file()[900002] === 80 && /não deu para gravar/.test(status()), status());
+    backend.backup = true;
+    const copy = backend.scoresFile;
+    await press('Tentar agora', 250);
+    check('a primeira sincronização: Steam recebe as de lá, com a do Save State valendo nas diferentes', same(file(), { 900002: 90, 900003: 77, 900006: 50, 900010: 60, 900012: 55, 900015: 66 }), JSON.stringify(file()));
+    check('o Save State recebe só a do jogo que estava sem nota lá', JSON.stringify(site.sent) === '[["900006",50]]', JSON.stringify(site.sent));
+    check('as notas de antes ficam numa cópia', backend.backups.length === 1 && backend.backups[0] === copy);
+    check('ligada: diz quem, quantas mudaram e quantas ficam', status() === 'Conectado como Marina Alves.Sincronizado. 3 notas atualizadas.' && /são sincronizadas sozinhas/.test(card().textContent) && /2 notas ficam neste PC/.test(card().textContent), card().textContent);
+    check('o diagnóstico diz Ativo', row()?.tone === 'ok', JSON.stringify(row()));
+
+    // ---------- sozinha ----------
+    await rate(900015, 70);
+    check('a nota vai uns segundos depois, não na hora', site.scores[900015] === 66);
+    await later(3000);
+    await wait(80);
+    check('nota dada na Steam chega ao Save State', site.scores[900015] === 70, String(site.scores[900015]));
+    await rate(900015, null);
+    await later(3000);
+    await wait(80);
+    check('tirar a nota tira dos dois lados', site.scores[900015] === null && !('900015' in file()), String(site.scores[900015]));
+    site.scores[900003] = 88;
+    site.version++;
+    await later(301_000);
+    mount(h(H.StatusPicker, { overview: { appid: 900003 } })).unmount();
+    await wait(600 + 80);
+    check('nota dada no Save State chega à Steam quando a Biblioteca é usada', file()[900003] === 88, String(file()[900003]));
+    check('sincronizar sozinha não anuncia nada', !/Sincronizado\./.test(status()), status());
+    site.scores[900003] = null;
+    site.version++;
+    await press('Sincronizar agora', 200);
+    check('nota tirada no Save State sai da Steam', !('900003' in file()) && /1 nota atualizada/.test(status()), status());
+    check('o foco fica no botão depois de sincronizar', focused() === 'Sincronizar agora', focused());
+    const wrote = backend.scoreWrites;
+    await press('Sincronizar agora', 200);
+    check('sem mudança: diz, e não grava as notas de novo', /Nada mudou/.test(status()) && backend.scoreWrites === wrote, status());
+
+    // os dois lados mudam ao mesmo tempo, com a leitura já feita
+    await rate(900002, 60);
+    site.beforeSend = () => {
+      site.beforeSend = null;
+      site.scores[900002] = 95;
+      site.version++;
+    };
+    await later(3000);
+    await wait(150);
+    check('mudou dos dois lados: vale a do Save State, mesmo no último instante', site.scores[900002] === 95 && file()[900002] === 95, `${site.scores[900002]} ${file()[900002]}`);
+
+    site.scores[900010] = null;
+    site.version++;
+    await press('Sincronizar agora', 200);
+    check('jogo adicionado ao Save State: a nota que esperava é enviada', site.scores[900010] === 60 && /1 nota fica neste PC/.test(card().textContent), String(site.scores[900010]));
+
+    // ---------- problemas ----------
+    site.offline = true;
+    await rate(900016, 80);
+    await later(3000);
+    check('sem resposta: a nota fica gravada aqui e o card diz', file()[900016] === 80 && /^Sem resposta do Save State/.test(status()) && buttons() === 'Tentar agora | Desconectar', status());
+    check('sem resposta: o diagnóstico aguarda, sem alarme', row()?.tone === 'waiting', JSON.stringify(row()));
+    check('sem resposta: é rotina, sem a nota de problema nem a dica de abrir a Biblioteca', !card().querySelector('.ss-set-note') && !!diagCard(m.div).querySelector('.ss-diag-tip') === [...diagCard(m.div).querySelectorAll('.ss-diag-row')].some((r) => r.querySelector('[data-tone="waiting"]') && r.querySelector('.ss-diag-label').textContent !== 'Sincronizar notas'));
+    await press('Tentar agora', 200);
+    check('Tentar agora ainda sem resposta: diz', /O Save State ainda não respondeu\.$/.test(status()) && focused() === 'Tentar agora', `${status()} ${focused()}`);
+    site.offline = false;
+    await later(60_000);
+    await wait(100);
+    check('volta sozinha e envia o que esperava', site.scores[900016] === 80 && /^Conectado como/.test(status()), status());
+
+    window.App.m_CurrentUser.strSteamID = 'conta-b';
+    const quiet = site.calls.length;
+    await rate(900016, 90);
+    await later(3000);
+    check('outro usuário da Steam: nada sai nem entra, e o nome da conta não aparece', site.calls.length === quiet && /outro usuário da Steam/.test(status()) && !card().textContent.includes('Marina') && buttons() === 'Desconectar', `${status()} · ${buttons()}`);
+    check('com problema, o card não diz também que sincronizou', !/Sincronizado\./.test(status()), status());
+    check('outro usuário: o diagnóstico diz Pausado', row()?.tone === 'warn' && row()?.value === 'Pausado', JSON.stringify(row()));
+    window.App.m_CurrentUser.strSteamID = 'conta-a';
+    await later(301_000);
+    mount(h(H.StatusPicker, { overview: { appid: 900003 } })).unmount();
+    await wait(600 + 100);
+    check('de volta ao usuário que conectou: continua de onde parou', site.scores[900016] === 90, String(site.scores[900016]));
+
+    let copied = '';
+    stubClipboard(async (t) => { copied = t; });
+    copyButton(m.div)?.click();
+    await wait(120);
+    restoreClipboard();
+    check('o relatório copiado tem a linha, sem o nome da conta nem o código', /Sincronizar notas: Ativo/.test(copied) && !/Marina|BCDF/.test(copied), copied.match(/Sincronizar notas.*/)?.[0]);
+
+    // ---------- desconectar ----------
+    await press('Desconectar');
+    check('desconectar pergunta antes, com o foco em manter', /^Desconectar este PC\?/.test(status()) && focused() === 'Manter conectado' && backend.connected, `${status()} ${focused()}`);
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+    await wait(80);
+    check('Esc mantém, mesmo com o simulador de controle da Steam', /^Conectado como/.test(status()) && backend.connected && !window.__kb.sim.swallowed.includes('Escape'), status());
+    check('mantendo, o foco volta ao link Desconectar', focused() === 'Desconectar', focused());
+    await press('Desconectar');
+    const kept = JSON.stringify(file());
+    await press('Desconectar', 150);
+    check('desconectado: as notas ficam dos dois lados e a chave sai', status() === 'Desconectado.' && !backend.connected && JSON.stringify(file()) === kept && site.scores[900016] === 90, status());
+    await rate(900016, 70);
+    await later(60_000);
+    check('desconectado: nada mais é enviado', site.scores[900016] === 90 && longTimers.size === 0, `${site.scores[900016]} ${longTimers.size}`);
+
+    // de novo, e o acesso é cancelado no site
+    await press('Conectar');
+    site.answer = 'connected';
+    await later(5000);
+    await press('Sincronizar notas', 250);
+    check('conectar de novo passa pelo resumo outra vez', backend.backups.length === 2 && file()[900016] === 90, String(file()[900016]));
+    site.revoked = true;
+    const mine = JSON.stringify(file());
+    await press('Sincronizar agora', 200);
+    check('acesso cancelado no site: diz, guarda as notas e oferece conectar', /não tem mais acesso/.test(status()) && buttons() === 'Conectar de novo | Agora não' && JSON.stringify(file()) === mine, status());
+    check('acesso cancelado: o diagnóstico diz Pausado', row()?.value === 'Pausado', JSON.stringify(row()));
+    site.revoked = false;
+    await press('Agora não');
+    check('acesso cancelado, Agora não: volta ao começo, também na próxima vez', buttons() === 'Conectar' && JSON.parse(backend.syncFile).ended === false, buttons());
+    await press('Conectar');
+    site.offline = true;
+    await later(5000);
+    check('sem rede esperando a resposta: continua com o código', !!card().querySelector('.ss-sync-code'), status());
+    site.offline = false;
+    site.answer = 'connected';
+    await later(5000);
+    await press('Ligar a sincronização', 250);
+    await press('Desconectar');
+    site.offline = true;
+    await press('Desconectar', 150);
+    check('desconectar sem rede: diz como terminar no site', /Para terminar, remova-o nas Configurações/.test(status()), status());
+
+    const words = m.div.textContent + JSON.stringify(row());
+    check('nenhum texto do card fala em jogo escondido ou privado', !/ocult|escond|privad/i.test(card().textContent + (row()?.hint ?? '')), words.length + ' caracteres');
+    m.unmount();
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
+  // Cada tela do card de sincronizar, para as imagens (#settings-sync-<tela>).
+  async function showSyncScreen(screen) {
+    const press = async (n = 0, ms = 120) => {
+      syncCard(document).querySelectorAll('button')[n].click();
+      await wait(ms);
+    };
+    if (screen === 'off') return;
+    if (screen === 'unreachable') site.offline = true;
+    if (screen === 'too-many') site.tooMany = true;
+    if (screen === 'nothing') site.scores = {};
+    if (screen === 'nothing') window.__backend.scoresFile = '';
+    await press();
+    if (['code', 'unreachable', 'too-many'].includes(screen)) return;
+    site.answer = ['refused', 'expired'].includes(screen) ? screen : 'connected';
+    advance(5000);
+    await wait(150);
+    if (['refused', 'expired', 'summary', 'nothing'].includes(screen)) return;
+    if (screen === 'postponed') return press(1);
+    await press(0, 300);
+    if (screen === 'synced') return;
+    if (screen === 'other-user') window.App.m_CurrentUser.strSteamID = 'conta-b';
+    if (screen === 'offline') site.offline = true;
+    if (screen === 'ended') site.revoked = true;
+    if (screen === 'leaving') return press(1);
+    await press(0, 200);
+  }
+
   // A Steam abriu sem os patches (#patches-missing): o diagnóstico acusa em vez de ficar em "Aguardando".
   // Depois a Steam "carrega" mais código: primeiro sem dois patches, depois com todos.
   async function runPatchTests() {
@@ -2718,6 +3075,7 @@
       document.querySelector('.ss-diag-head .ss-set-link')?.click();
       await wait(80);
     }
+    if (SYNC) await showSyncScreen(mode.slice('settings-sync-'.length));
     if (mode === 'settings-copy-failed') {
       stubClipboard(null);
       document.execCommand = () => false;
@@ -2734,6 +3092,7 @@
       else if (mode === 'patches-missing') runPatchTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'patches-esm') runEsmPatchTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'scores-locked') runScoreLockTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else if (mode === 'score-sync') runSyncTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'steam-hidden') runSteamHiddenTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('start-hidden')) runStartTests(mode).catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('settings')) renderSettings(mode);

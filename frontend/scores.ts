@@ -13,7 +13,7 @@ export type ScoresState = 'loading' | 'ready' | 'failed';
 
 interface Entry {
   score: number;
-  /** Quando a nota mudou, em segundos. Para sincronizar no futuro (vale a mais recente). */
+  /** Quando a nota mudou, em segundos. Na sincronização, a mais recente vai primeiro. */
   at: number;
 }
 
@@ -51,6 +51,9 @@ export const getScoresState = () => state;
 export const scoreCount = () => entries.size;
 /** Por que a leitura falhou (só com o estado failed). */
 export const getScoresFailure = () => (state === 'failed' ? loadFailure : null);
+
+/** Todas as notas, para a sincronização com o Save State. */
+export const listScores = (): ReadonlyMap<number, Readonly<Entry>> => entries;
 
 /** Nota do jogo (0 a 100) ou null quando não tem. */
 export function getScore(appid: number): number | null {
@@ -182,6 +185,33 @@ function persist(): Promise<boolean> {
   return queued;
 }
 
+// ---------- mudanças feitas pela pessoa (as que vieram do Save State não passam por aqui) ----------
+type OnEdit = (appid: number, score: number | null) => void;
+const editListeners = new Set<OnEdit>();
+export function subscribeEdits(l: OnEdit): () => void {
+  editListeners.add(l);
+  return () => {
+    editListeners.delete(l);
+  };
+}
+
+/** Notas que vieram do Save State, numa gravação só. As de memória mudam na hora; resolve com true
+ *  quando o arquivo está em dia. */
+export function applyScores(scores: ReadonlyMap<number, number | null>): Promise<boolean> {
+  if (state !== 'ready') return Promise.resolve(false);
+  const at = Math.floor(Date.now() / 1000);
+  let any = false;
+  for (const [appid, score] of scores) {
+    if ((entries.get(appid)?.score ?? null) === score) continue;
+    if (score === null) entries.delete(appid);
+    else entries.set(appid, { score, at });
+    any = true;
+  }
+  if (any) changed();
+  // Uma gravação que falhou antes, ou que ainda está em andamento, também conta.
+  return any || saveFailure !== null || inFlight !== null ? persist() : Promise.resolve(true);
+}
+
 /** Dá (0 a 100) ou tira (null) a nota. Resolve com true quando o arquivo foi gravado. */
 export function setScore(appid: number, score: number | null): Promise<boolean> {
   if (state !== 'ready' || !Number.isInteger(appid) || appid <= 0) return Promise.resolve(false);
@@ -191,5 +221,13 @@ export function setScore(appid: number, score: number | null): Promise<boolean> 
   if (score === null) entries.delete(appid);
   else entries.set(appid, { score, at: Math.floor(Date.now() / 1000) });
   changed();
-  return persist();
+  const saved = persist();
+  editListeners.forEach((l) => {
+    try {
+      l(appid, score);
+    } catch {
+      /* a sincronização não atrapalha a nota */
+    }
+  });
+  return saved;
 }

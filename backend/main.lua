@@ -1,8 +1,9 @@
 -- Save State for Steam — backend
 -- Existe para (1) avisar o Millennium que o plugin carregou, (2) declarar os patches que encaixam
 -- nossos componentes React na UI da Steam, (3) esconder os jogos adultos ao abrir a Steam,
--- (4) gravar o CSV da lista de jogos e (5) guardar as notas dos jogos. Toda a lógica de coleções
--- roda no frontend (SharedJSContext).
+-- (4) gravar o CSV da lista de jogos, (5) guardar as notas dos jogos e (6) falar com o Save State
+-- para sincronizar as notas. Toda a lógica de coleções e de sincronização roda no frontend
+-- (SharedJSContext).
 
 local logger     = require("logger")
 local millennium = require("millennium")
@@ -234,8 +235,26 @@ end
 -- mudança. Ler com erro é diferente de não ter arquivo: o frontend trava a edição para não sobrescrever.
 local SCORES_MAX_BYTES = 8 * 1024 * 1024
 
+local function data_path(name)
+    return fs.join(millennium.steam_path(), "millennium", "config", "save-state-steam", name)
+end
+
 local function scores_path()
-    return fs.join(millennium.steam_path(), "millennium", "config", "save-state-steam", "scores.json")
+    return data_path("scores.json")
+end
+
+-- Grava ao lado e troca: uma falha no meio não deixa o arquivo pela metade.
+local function write_data(path, text)
+    local dir = fs.parent_path(path)
+    if not fs.exists(dir) then fs.create_directories(dir) end
+    local tmp = path .. ".tmp"
+    local done, why = utils.write_file(tmp, text)
+    if not done then error(why or "write_file falhou") end
+    if not fs.rename(tmp, path) then
+        local direct, why2 = utils.write_file(path, text)
+        fs.remove(tmp)
+        if not direct then error(why2 or "não deu para trocar o arquivo") end
+    end
 end
 
 ---@ffi
@@ -254,20 +273,207 @@ end
 function save_scores(json)
     local ok, err = pcall(function()
         if type(json) ~= "string" or json:sub(1, 1) ~= "{" or #json > SCORES_MAX_BYTES then error("conteúdo inválido") end
-        local path = scores_path()
-        local dir = fs.parent_path(path)
-        if not fs.exists(dir) then fs.create_directories(dir) end
-        -- Grava ao lado e troca: uma falha no meio não deixa o arquivo pela metade.
-        local tmp = path .. ".tmp"
-        local done, why = utils.write_file(tmp, json)
-        if not done then error(why or "write_file falhou") end
-        if not fs.rename(tmp, path) then
-            local direct, why2 = utils.write_file(path, json)
-            fs.remove(tmp)
-            if not direct then error(why2 or "não deu para trocar o arquivo") end
-        end
+        write_data(scores_path(), json)
     end)
     if not ok then logger:warn("Save State for Steam: não deu para salvar as notas: " .. tostring(err)) end
+    return ok
+end
+
+-- Sincronizar as notas com o Save State (savestate.gg). O frontend decide o que muda; daqui saem só as
+-- chamadas, porque a chave desta conexão fica neste lado: ela é gravada em account.json, vai apenas
+-- para o endereço em que foi criada e nunca chega ao JavaScript da Steam nem ao log.
+--
+-- Cada chamada segura só o Lua deste plugin (a Steam continua), uma por vez: por isso o limite curto.
+local SITE = "https://savestate.gg"
+local HTTP_TIMEOUT = 8
+local ANSWER_MAX_BYTES = 8 * 1024 * 1024
+
+-- O segredo do pedido em andamento: com ele se busca a resposta do código mostrado na tela.
+local pending_secret = nil
+
+-- Para testar com o site rodando neste PC. Nenhum outro endereço é aceito.
+local function site()
+    local other = utils.getenv("SAVE_STATE_URL")
+    if other and other:match("^http://localhost:%d+$") then return other end
+    return SITE
+end
+
+local function read_json(path)
+    if not fs.exists(path) then return nil end
+    local text = utils.read_file(path)
+    if not text then return nil end
+    local ok, value = pcall(require("json").decode, text)
+    if ok and type(value) == "table" then return value end
+    return nil
+end
+
+local function account()
+    local saved = read_json(data_path("account.json"))
+    if not saved or type(saved.key) ~= "string" or saved.site ~= site() then return nil end
+    return saved
+end
+
+local function forget_account()
+    local path = data_path("account.json")
+    if fs.exists(path) then fs.remove(path) end
+end
+
+-- Devolve o status HTTP e o corpo. 0: sem resposta.
+local function request(method, path, body, key)
+    local ok, status, text = pcall(function()
+        local headers = { ["Accept"] = "application/json" }
+        if body then headers["Content-Type"] = "application/json" end
+        if key then headers["Authorization"] = "Bearer " .. key end
+        local res = require("http").request(site() .. path, {
+            method = method, data = body, headers = headers, timeout = HTTP_TIMEOUT, user_agent = "save-state-steam",
+        })
+        if not res then return 0, "" end
+        return math.floor(tonumber(res.status) or 0), res.body or ""
+    end)
+    if not ok then
+        logger:warn("Save State for Steam: a chamada ao Save State falhou")
+        return 0, ""
+    end
+    return status, text
+end
+
+-- O corpo segue como veio, e só se parecer JSON: uma página de login do Wi-Fi não serve.
+-- A conexão só é apagada quando é o próprio Save State que a recusa.
+local function answer(status, body)
+    if status == 401 then
+        if type(body) == "string" and body:find("not-connected", 1, true) then forget_account() else status = 0 end
+    end
+    if type(body) ~= "string" or #body > ANSWER_MAX_BYTES or not body:match("^%s*{") or not body:match("}%s*$") then body = "null" end
+    return '{"status":' .. string.format("%d", status) .. ',"body":' .. body .. "}"
+end
+
+local NOT_CONNECTED = '{"status":401,"body":null}'
+
+local function computer_name()
+    local name = utils.getenv("COMPUTERNAME") or utils.getenv("HOSTNAME")
+    if (not name or name == "") and fs.exists("/etc/hostname") then name = utils.read_file("/etc/hostname") end
+    name = (name or ""):gsub("[%c\128-\255]", ""):match("^%s*(.-)%s*$"):sub(1, 60)
+    return name ~= "" and name or "PC"
+end
+
+--- Quem está conectado, sem a chave.
+---@ffi
+---@return string json
+function sync_account()
+    local saved = account()
+    if not saved then return '{"connected":false}' end
+    return require("json").encode({ connected = true, name = tostring(saved.name or "") })
+end
+
+--- Pede um código. O segredo que o acompanha fica aqui.
+---@ffi
+---@return string json
+function sync_connect()
+    pending_secret = nil
+    local json = require("json")
+    local status, body = request("POST", "/api/v1/steam/connect", json.encode({ computer = computer_name() }))
+    if status ~= 200 then return answer(status, nil) end
+    local ok, asked = pcall(json.decode, body)
+    if not ok or type(asked) ~= "table" or type(asked.secret) ~= "string" then return answer(0, nil) end
+    pending_secret = asked.secret
+    return answer(200, json.encode({ code = asked.code, expiresIn = asked.expiresIn, interval = asked.interval, site = site() }))
+end
+
+--- O que foi respondido no site. Permitido: grava a chave e devolve só o estado e o nome.
+---@ffi
+---@return string json
+function sync_connect_answer()
+    if not pending_secret then return answer(200, '{"state":"expired"}') end
+    local json = require("json")
+    local status, body = request("POST", "/api/v1/steam/connect/answer", json.encode({ secret = pending_secret }))
+    if status ~= 200 then return answer(status, nil) end
+    local ok, got = pcall(json.decode, body)
+    if not ok or type(got) ~= "table" or type(got.state) ~= "string" then return answer(0, nil) end
+    if got.state == "waiting" then return answer(200, '{"state":"waiting"}') end
+    pending_secret = nil
+    if got.state ~= "connected" then return answer(200, json.encode({ state = got.state })) end
+    local name = type(got.account) == "table" and tostring(got.account.name or "") or ""
+    local saved, why = pcall(function()
+        write_data(data_path("account.json"), json.encode({ site = site(), key = got.key, name = name }))
+    end)
+    if not saved then
+        logger:warn("Save State for Steam: não deu para guardar a conexão: " .. tostring(why))
+        request("DELETE", "/api/v1/steam/connection", nil, got.key) -- a chave é entregue uma vez só
+        return answer(200, '{"state":"not-saved"}')
+    end
+    return answer(200, json.encode({ state = "connected", name = name }))
+end
+
+--- Apaga a chave deste PC e avisa o Save State. true: ele confirmou.
+---@ffi
+---@return boolean told
+function sync_disconnect()
+    pending_secret = nil
+    local saved = account()
+    if not saved then
+        forget_account()
+        return true
+    end
+    local status = request("DELETE", "/api/v1/steam/connection", nil, saved.key)
+    forget_account()
+    return status == 200 or status == 401
+end
+
+--- As notas no Save State. since: a versão já lida, ou -1 para ler tudo.
+---@ffi
+---@param since number
+---@return string json
+function sync_read(since)
+    local saved = account()
+    if not saved then return NOT_CONNECTED end
+    local path = "/api/v1/steam/scores"
+    if since >= 0 then path = path .. "?since=" .. string.format("%d", since) end
+    return answer(request("GET", path, nil, saved.key))
+end
+
+--- Notas dadas na Steam.
+---@ffi
+---@param changes string
+---@return string json
+function sync_send(changes)
+    local saved = account()
+    if not saved then return NOT_CONNECTED end
+    if type(changes) ~= "string" or changes:sub(1, 1) ~= "{" then return answer(0, nil) end
+    return answer(request("POST", "/api/v1/steam/scores", changes, saved.key))
+end
+
+--- O que o frontend sabe da última sincronização (sync.json). "": nada ainda.
+---@ffi
+---@return string json
+function load_sync()
+    local path = data_path("sync.json")
+    if not fs.exists(path) then return "" end
+    return utils.read_file(path) or ""
+end
+
+---@ffi
+---@param json string
+---@return boolean ok
+function save_sync(json)
+    local ok, err = pcall(function()
+        if type(json) ~= "string" or json:sub(1, 1) ~= "{" or #json > SCORES_MAX_BYTES then error("conteúdo inválido") end
+        write_data(data_path("sync.json"), json)
+    end)
+    if not ok then logger:warn("Save State for Steam: não deu para salvar a sincronização: " .. tostring(err)) end
+    return ok
+end
+
+--- Uma cópia das notas antes da primeira sincronização. true também quando ainda não há notas.
+---@ffi
+---@return boolean ok
+function backup_scores()
+    local ok, err = pcall(function()
+        if not fs.exists(scores_path()) then return end
+        local text, why = utils.read_file(scores_path())
+        if not text then error(why or "read_file falhou") end
+        write_data(data_path("scores-before-sync-" .. os.date("%Y-%m-%d-%H%M%S") .. ".json"), text)
+    end)
+    if not ok then logger:warn("Save State for Steam: não deu para copiar as notas: " .. tostring(err)) end
     return ok
 end
 
