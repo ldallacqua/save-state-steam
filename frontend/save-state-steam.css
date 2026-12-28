@@ -370,6 +370,9 @@
   background: rgba(0,0,0,.2); color: var(--ss-text);
 }
 .ss-set-games li { padding: 2px 0; }
+.ss-set-games li:has(small) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ss-set-games span { min-width: 0; overflow-wrap: anywhere; }
+.ss-set-games small { flex: none; font-size: 12px; color: #8b929a; }
 
 /* diagnóstico: estado em texto + ponto. O texto carrega o significado; a cor só reforça.
    Cheio = sabemos o estado. Anel vazado = ainda não deu para saber (tracejado a 8px vira borrão). */
@@ -416,6 +419,7 @@
 .ss-sync-say:empty { margin-bottom: -8px; }
 .ss-sync-say:has(> [data-silent]) { margin-bottom: -8px; }
 .ss-sync-said { display: block; color: var(--ss-text); }
+.ss-sync-first { display: block; margin-bottom: 8px; color: var(--ss-text); }
 .ss-sync-result { margin-top: 4px; }
 .ss-sync-actions { display: flex; flex-direction: column; gap: 6px; }
 .ss-sync-actions .ss-set-link { margin: 0; }
@@ -425,6 +429,8 @@
   font: 600 24px/32px Consolas, "Cascadia Mono", ui-monospace, monospace; letter-spacing: .12em;
   user-select: text; -webkit-user-select: text; cursor: text;
 }
+.ss-sync-terms { display: flex; flex-direction: column; gap: 8px; }
+.ss-sync-terms:empty { display: none; }
 .ss-sync-counts { margin: 0; padding: 0; list-style: none; }
 .ss-sync-counts li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.06); color: var(--ss-text); }
 .ss-sync-counts li:first-child { border-top: 0; }

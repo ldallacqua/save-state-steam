@@ -1,6 +1,6 @@
-// Save State for Steam — atalho que mostra os jogos adultos de novo (Ctrl+Shift+A).
+// Save State for Steam — atalho que mostra os jogos de novo (Ctrl+Shift+A).
 //
-// Faz o mesmo que desligar "Esconder jogos adultos" nas configurações, de qualquer tela da
+// Faz o mesmo que desligar "Esconder jogos privados" nas configurações, de qualquer tela da
 // Biblioteca. Só mostra (o porquê está em shared/adult-content.ts). Na Loja, quem ouve a tecla é a
 // própria página (webkit/index.ts): ela tem outro documento, e a tecla não chega até aqui.
 //
@@ -8,7 +8,7 @@
 // menus): ensureStyles chama attachAdultHotkey ao preparar o documento. Fica na captura, como o
 // simulador de controle da Steam, que só mexe em Esc, Enter, setas, Backspace e F1–F9.
 import { isAdultHotkey } from '../shared/adult-content';
-import { isHidingAdult, setHideAdult } from './adult-filter';
+import { chooseHide, isHidingAdult } from './adult-filter';
 import { markSeen } from './diagnostics';
 
 const attached = new WeakSet<Window>();
@@ -18,7 +18,7 @@ function onKeyDown(e: KeyboardEvent) {
   e.preventDefault();
   e.stopPropagation();
   try {
-    setHideAdult(false);
+    chooseHide(false);
   } catch (err) {
     console.error('[save-state-steam] atalho dos jogos adultos', err);
   }

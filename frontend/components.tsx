@@ -15,6 +15,7 @@ import { getStatusDefs, getStatusesForApp, getVersion, setStatus, StatusDef, sub
 import { markSeen, reportRenderError, type Surface } from './diagnostics';
 import { strings } from './localization';
 import { ScoreChip } from './score-picker';
+import { watchWindow } from './score-sync';
 import { getScore, getScoresVersion, subscribeScores } from './scores';
 import { STATUS_ICONS } from './status-icons';
 import { pauseSteamKeyboardSimulator } from './steam-keyboard';
@@ -29,6 +30,7 @@ export function ensureStyles(doc: Document | null | undefined) {
   if (!doc || styledDocs.has(doc)) return;
   styledDocs.add(doc);
   attachAdultHotkey(doc.defaultView);
+  watchWindow(doc.defaultView);
   if (doc.getElementById('save-state-steam-css')) return;
   const el = doc.createElement('style');
   el.id = 'save-state-steam-css';

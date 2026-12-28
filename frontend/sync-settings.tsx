@@ -1,4 +1,4 @@
-// Save State for Steam — o card "Sincronizar notas com o Save State" nas configurações.
+// Save State for Steam — o card "Sincronizar com o Save State" nas configurações.
 //
 // Um Field só, que troca de conteúdo conforme o estado (frontend/score-sync.ts). Cada tela diz numa
 // frase o que está acontecendo e traz o botão do que fazer agora; o resto é link.
@@ -6,6 +6,7 @@ import { DialogButton, Field } from 'millennium';
 import { type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ensureStyles } from './components';
 import { locale, strings } from './localization';
+import { changesGames, type FirstPrivate } from './private-sync';
 import {
   cancelConnect,
   compare,
@@ -13,7 +14,6 @@ import {
   connect,
   disconnect,
   dismissEnded,
-  type FirstSync,
   getSyncView,
   noticePanel,
   openConnectPage,
@@ -48,8 +48,9 @@ function Code({ code }: { code: string }) {
 }
 const spelled = (code: string) => code.split('-').map((half) => [...half].join(' ')).join(', ');
 
-function Counts({ first }: { first: FirstSync }) {
-  const rows = ([[text.toSteam, first.take], [text.toSaveState, first.send], [text.differ, first.differ], [text.stay, first.waiting]] as const).filter(([, n]) => n > 0);
+function Counts({ of }: { of: readonly (readonly [string, number])[] }) {
+  const rows = of.filter(([, n]) => n > 0);
+  if (!rows.length) return null;
   return (
     <ul className="ss-sync-counts">
       {rows.map(([label, n]) => (
@@ -62,9 +63,32 @@ function Counts({ first }: { first: FirstSync }) {
   );
 }
 
-const Main = ({ disabled, onClick, children }: { disabled?: boolean; onClick?: () => void; children: string }) => (
+/** O botão de confirmar aponta para a frase do estado e para cá: o leitor de tela lê isto junto dele. */
+const TERMS = 'ss-sync-terms';
+const SAY = 'ss-sync-status';
+
+/** O que confirmar faz com os jogos privados e os arquivados, dito antes de fazer. */
+const PrivateTerms = ({ games }: { games: FirstPrivate }) => (
+  <div id={TERMS} className={TERMS}>
+    {games.hidesNow && <p className="ss-sync-said">{text.hidesNow}</p>}
+    <Counts of={[[text.hiddenHere, games.hidden], [text.markedInSteam, games.marked], [text.toHide, games.take]]} />
+    <p>
+      {games.included && games.marked > 0 && `${text.markedIncluded} `}
+      {text.privateWhy} {text.unmarkWhy}
+    </p>
+    <Counts of={[[text.byHand, games.byHand], [text.toArchive, games.archive]]} />
+    {games.byHand + games.archive > 0 && <p>{text.archiveWhy}</p>}
+    {games.later > 0 && <p>{text.later(games.later)}</p>}
+    <p className="ss-sync-said">{text.everywhere}</p>
+  </div>
+);
+
+/** Muda algo além das notas? */
+const changesMore = (games: FirstPrivate | null) => !!games && (games.hidesNow || changesGames(games));
+
+const Main = ({ disabled, onClick, terms, children }: { disabled?: boolean; onClick?: () => void; terms?: boolean; children: string }) => (
   // inline: o CSS dos botões da Steam ganharia de uma classe nossa
-  <DialogButton style={{ width: '100%', minWidth: 0 }} disabled={disabled} onClick={onClick}>
+  <DialogButton style={{ width: '100%', minWidth: 0 }} disabled={disabled} onClick={onClick} aria-describedby={terms ? `${SAY} ${TERMS}` : undefined}>
     {children}
   </DialogButton>
 );
@@ -110,6 +134,8 @@ function screenOf(view: SyncView, now: number, askToLeave: () => void): Screen {
   const problem = problemOf(view);
   // Nada a tentar daqui: só outro usuário ou o arquivo de notas resolvem.
   const stuck = view.problem === 'user' || view.problem === 'file';
+  // Um pedido de código que não deu em nada, com as notas ainda sincronizando: dá para voltar a elas.
+  const back = view.live && <Minor key="back" onClick={cancelConnect}>{text.back}</Minor>;
   // Ficar sem resposta é rotina, e passa sozinho: sem a nota de problema.
   const alarming = !!problem && view.problem !== 'offline';
 
@@ -131,7 +157,7 @@ function screenOf(view: SyncView, now: number, askToLeave: () => void): Screen {
         </>
       ) };
     case 'asking':
-      return { id: 'asking', say: <span className="ss-sr" data-silent>{text.asking}</span>, body: <p>{text.intro}</p>, actions: <Main disabled>{text.asking}</Main> };
+      return { id: 'asking', say: <span className="ss-sr" data-silent>{text.asking}</span>, body: <p>{view.live ? text.scoresOnly : text.intro}</p>, actions: <Main disabled>{text.asking}</Main> };
     case 'code':
       return {
         id: 'code',
@@ -152,12 +178,12 @@ function screenOf(view: SyncView, now: number, askToLeave: () => void): Screen {
       };
     case 'expired':
     case 'refused':
-      return { id: view.phase, say: view.phase === 'expired' ? text.expired : text.refused, actions: <Main onClick={start}>{text.newCode}</Main> };
+      return { id: view.phase, say: view.phase === 'expired' ? text.expired : view.live ? text.refusedLive : text.refused, actions: <><Main key="main" onClick={start}>{text.newCode}</Main>{back}</> };
     case 'too-many':
       return { id: 'too-many', say: text.tooMany, actions: <Main onClick={cancelConnect}>{text.back}</Main> };
     case 'unreachable':
     case 'not-kept':
-      return { id: view.phase, say: view.phase === 'unreachable' ? text.unreachable : text.notKept, actions: <Main onClick={start}>{text.tryAgain}</Main> };
+      return { id: view.phase, say: view.phase === 'unreachable' ? text.unreachable : text.notKept, actions: <><Main key="main" onClick={start}>{text.tryAgain}</Main>{back}</> };
     case 'comparing':
       return { id: 'comparing', say: text.comparing, actions: <Main disabled>{text.wait}</Main> };
     case 'postponed':
@@ -174,22 +200,25 @@ function screenOf(view: SyncView, now: number, askToLeave: () => void): Screen {
       };
     case 'summary': {
       const first = view.first!;
-      const nothing = first.take + first.send + first.differ + first.waiting === 0;
+      const { privateGames } = first;
+      const scores = first.take + first.send + first.differ + first.waiting > 0;
+      const nothing = !scores && !changesMore(privateGames) && !privateGames?.later;
       return {
         id: 'summary',
-        say: problem ?? (nothing ? text.nothingToDo(view.name) : text.willDo(view.name)),
+        say: problem ?? (nothing ? (first.scores ? text.nothingToDo(view.name) : text.nothingNow(view.name)) : text.willDo(view.name)),
         problem: alarming,
-        body: !stuck && !nothing && (
+        body: !stuck && (
           <>
-            <Counts first={first} />
+            <Counts of={[[text.toSteam, first.take], [text.toSaveState, first.send], [text.differ, first.differ], [text.stay, first.waiting]]} />
             {first.waiting > 0 && <p>{text.stayWhy}</p>}
+            {privateGames && <PrivateTerms games={privateGames} />}
           </>
         ),
         actions: (
           <>
             {!stuck && (
-              <Main key="main" disabled={view.busy} onClick={() => void confirmFirstSync()}>
-                {view.busy ? text.syncing : problem ? text.tryNow : first.take + first.send + first.differ === 0 ? text.turnOn : text.syncScores}
+              <Main key="main" disabled={view.busy} terms={!!privateGames} onClick={() => void confirmFirstSync()}>
+                {view.busy ? text.saving : problem ? text.tryNow : changesMore(privateGames) ? text.confirmChanges : text.startSyncing}
               </Main>
             )}
             {stuck ? leave : <Minor key="notnow" onClick={postpone}>{text.notNow}</Minor>}
@@ -197,17 +226,20 @@ function screenOf(view: SyncView, now: number, askToLeave: () => void): Screen {
         ),
       };
     }
-    case 'on':
+    case 'on': {
+      // Sem os privados, o botão principal é o do passo que falta.
+      const next = problem ? undefined : view.privateGames === 'only-scores' ? 'allow' : view.privateGames === 'unconfirmed' ? 'confirm' : undefined;
+      const syncLabel = view.busy ? text.syncing : text.syncNow;
       return {
-        id: 'on',
+        id: next ? `on-${next}` : 'on',
         say: (
           <>
             {problem
-              ? <span className={alarming ? undefined : 'ss-sync-said'}>{problem}</span>
+              ? <span className={alarming ? undefined : 'ss-sync-said'}>{view.partly ? text.partly : problem}</span>
               : <span className="ss-diag-status" data-tone="ok">{text.connectedAs(view.name)}</span>}
             {view.busy && <span className="ss-sr">{text.syncing}</span>}
-            {view.problem === 'offline' && view.noAnswer && <span className="ss-sync-said ss-sync-result">{text.noAnswer}</span>}
-            {!problem && view.updated !== null && <span className="ss-sync-said ss-sync-result">{text.synced(view.updated)}</span>}
+            {view.problem === 'offline' && view.noAnswer && !view.partly && <span className="ss-sync-said ss-sync-result">{text.noAnswer}</span>}
+            {!problem && view.updated !== null && <span className="ss-sync-said ss-sync-result">{view.moved && view.updated === 0 ? text.syncedPlain : text.synced(view.updated)}</span>}
           </>
         ),
         problem: alarming,
@@ -215,19 +247,29 @@ function screenOf(view: SyncView, now: number, askToLeave: () => void): Screen {
           <>
             <p>{view.lastAt !== null && view.updated === null && `${text.lastSynced(ago(view.lastAt, now))} `}{text.onTheirOwn}</p>
             {view.waiting > 0 && <p>{text.waiting(view.waiting)}</p>}
+            {next && <p>{next === 'allow' ? text.scoresOnly : text.unconfirmed}</p>}
           </>
         ),
         actions: (
           <>
-            {!stuck && (
+            {next && (
+              <>
+                <Main key="main" onClick={next === 'allow' ? start : () => void compare()}>
+                  {next === 'allow' ? text.allowPrivate : text.seeChanges}
+                </Main>
+                <Minor key="sync" onClick={() => void syncNow()}>{syncLabel}</Minor>
+              </>
+            )}
+            {!next && !stuck && (
               <Main key="main" disabled={view.busy} onClick={() => void syncNow()}>
-                {view.busy ? text.syncing : problem ? text.tryNow : text.syncNow}
+                {problem && !view.busy ? text.tryNow : syncLabel}
               </Main>
             )}
             {leave}
           </>
         ),
       };
+    }
   }
 }
 
@@ -322,7 +364,7 @@ export function SyncSection() {
         onKeyDown={onKeyDown}
       >
         {/* role="status" fica sempre no mesmo elemento: leitores de tela anunciam só a frase nova. */}
-        <div role="status" aria-atomic="false" className={screen.problem ? 'ss-set-note' : 'ss-sync-say'}>
+        <div id={SAY} role="status" aria-atomic="false" className={screen.problem ? 'ss-set-note' : 'ss-sync-say'}>
           {screen.say}
         </div>
         {screen.body}

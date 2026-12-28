@@ -6,16 +6,15 @@
 import { DialogButton, Dropdown, Field, Toggle } from 'millennium';
 import { FocusEvent, MouseEvent as ReactMouseEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import {
-  getAdultGames,
-  getPrivateGames,
+  arePrivateNewlyIncluded,
+  chooseHide,
+  getCoveredGames,
   isAdultFilterAvailable,
   isHidingAdult,
   isHidingOnStart,
-  isHidingPrivate,
-  isPrivateFilterAvailable,
-  setHideAdult,
+  isPrivateUnknown,
   setHideOnStart,
-  setHidePrivate,
+  settlePrivateIncluded,
 } from './adult-filter';
 import {
   AUTO_HOLD_DAYS,
@@ -57,6 +56,7 @@ import {
 import { canOpenFolder, exportGames, openFolder } from './export';
 import { getLibraryViewVersion, getRowArt, ROW_ART_MODES, RowArtMode, setRowArt, subscribeLibraryView } from './library-view';
 import { strings } from './localization';
+import { getSyncView, subscribeSync } from './score-sync';
 import { getSteamHiddenInfo, isHidingInSteam, setHideInSteam } from './steam-hidden';
 import { SyncSection } from './sync-settings';
 
@@ -207,7 +207,7 @@ function ExportSection() {
         : view.kind === 'loading' ? text.csvLoading
           : view.kind === 'copied' ? text.csvCopied
             : view.kind === 'copy-failed' ? text.csvCopyFailed
-              : `${text.exportDescription} ${text.exportLeavesOut(isHidingAdult(), isHidingAdult() && isHidingPrivate())}`;
+              : `${text.exportDescription} ${text.exportLeavesOut(isHidingAdult())}`;
 
   const description = (
     <div ref={styleRef}>
@@ -331,67 +331,47 @@ function RowArtSection() {
 }
 
 // =====================================================================
-// Esconder jogos adultos: a lista fica dentro do mesmo card
+// Esconder jogos privados: os adultos e os privados. A lista fica dentro do mesmo card
 // =====================================================================
-function AdultSection() {
+function PrivateSection() {
   const [showList, setShowList] = useState(false);
-  const games = getAdultGames();
+  const { live, privateGames, pressWaiting, showStale } = useSyncExternalStore(subscribeSync, getSyncView);
+  // Aparece uma vez: fechar as configurações conta como lido.
+  const [included, setIncluded] = useState(false);
+  const newly = arePrivateNewlyIncluded();
+  useEffect(() => {
+    if (!newly) return undefined;
+    setIncluded(true);
+    return settlePrivateIncluded;
+  }, [newly]);
+
   const available = isAdultFilterAvailable();
+  const games = available ? getCoveredGames() : [];
+  const account = live && privateGames === 'on';
+  const status = showStale ? text.showStale : pressWaiting ? text.pressWaiting : null;
 
   const description = !available ? (
     text.adultUnavailable
   ) : (
     <div ref={styleRef}>
-      {text.adultDescription}
-      {games.length === 0 ? (
-        <> {text.noAdultGames}</>
-      ) : (
-        <button type="button" className="ss-set-link" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
-          {showList ? text.hideAdultList : text.showAdultList(games.length)}
-        </button>
-      )}
-      {showList && games.length > 0 && (
-        <ul className="ss-set-games" aria-label={text.adultList}>
-          {games.map((g) => (
-            <li key={g.appid}>{g.name}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-
-  return (
-    <Field label={text.hideAdult} description={description}>
-      <Toggle value={isHidingAdult()} disabled={!available} onChange={setHideAdult} />
-    </Field>
-  );
-}
-
-// =====================================================================
-// Esconder também os privados: os que o usuário marcou como privados na Steam somem com os adultos
-// =====================================================================
-function PrivateSection() {
-  const [showList, setShowList] = useState(false);
-  const available = isPrivateFilterAvailable();
-  const on = isHidingPrivate();
-  const games = available ? getPrivateGames() : [];
-
-  const description = !available ? (
-    text.privateUnavailable
-  ) : (
-    <div ref={styleRef}>
-      {text.privateDescription}
+      {account ? text.privateDescriptionAccount : text.privateDescription}
+      {isPrivateUnknown() && <> {text.privateUnavailable}</>}
+      {/* role="status" fica sempre montado: leitores de tela anunciam só a frase nova. */}
+      <div role="status">{status && <div className="ss-set-moved">{status}</div>}</div>
+      {included && <div className="ss-set-moved">{text.privateIncluded}</div>}
       {games.length === 0 ? (
         <> {text.noPrivateGames}</>
       ) : (
         <button type="button" className="ss-set-link" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
-          {showList ? text.hideAdultList : text.showAdultList(games.length)}
+          {showList ? text.hidePrivateList : text.showPrivateList(games.length)}
         </button>
       )}
       {showList && games.length > 0 && (
         <ul className="ss-set-games" aria-label={text.privateList}>
           {games.map((g) => (
-            <li key={g.appid}>{g.name}</li>
+            <li key={g.appid}>
+              <span>{g.name}</span> <small>{g.adult ? text.reasonAdult : text.reasonPrivate}</small>
+            </li>
           ))}
         </ul>
       )}
@@ -400,7 +380,7 @@ function PrivateSection() {
 
   return (
     <Field label={text.hidePrivate} description={description}>
-      <Toggle value={on} disabled={!available && !on} onChange={setHidePrivate} />
+      <Toggle value={isHidingAdult()} disabled={!available} onChange={chooseHide} />
     </Field>
   );
 }
@@ -409,6 +389,8 @@ function PrivateSection() {
 // Esconder em outros aparelhos: os mesmos jogos entram na coleção Ocultos da conta
 // =====================================================================
 function HideInSteamSection() {
+  const { live, privateGames } = useSyncExternalStore(subscribeSync, getSyncView);
+  const account = live && privateGames === 'on';
   const available = isAdultFilterAvailable();
   const on = isHidingInSteam();
   const { state, count } = getSteamHiddenInfo();
@@ -425,6 +407,7 @@ function HideInSteamSection() {
       description={
         <div ref={styleRef}>
           {available ? text.hideInSteamDescription : text.adultUnavailable}
+          {available && !account && <> {text.hideInSteamThisPc}</>}
           {/* role="status" fica sempre montado: leitores de tela anunciam só a frase nova. */}
           <div role="status">
             {problem && <div className="ss-set-note">{problem}</div>}
@@ -439,7 +422,7 @@ function HideInSteamSection() {
 }
 
 // =====================================================================
-// Esconder ao abrir a Steam: cada sessão começa com os jogos adultos escondidos
+// Esconder ao abrir a Steam: cada sessão começa com os jogos escondidos, só neste PC
 // =====================================================================
 function HideOnStartSection() {
   const available = isAdultFilterAvailable();
@@ -563,11 +546,10 @@ export function SettingsPanel() {
       </Field>
       <AutoPlaySection />
       <AutoHoldSection />
-      <SyncSection />
       <CollectionsSection />
       <ExportSection />
       <RowArtSection />
-      <AdultSection />
+      <SyncSection />
       <PrivateSection />
       <HideInSteamSection />
       <HideOnStartSection />

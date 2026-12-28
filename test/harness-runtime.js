@@ -42,7 +42,7 @@
     onClick: () => p.onChange && p.onChange(!p.value),
   });
   const DialogButton = (p) => h('button', {
-    type: 'button', className: 'h-dialog-button', 'data-dialog-button': '', style: p.style, disabled: !!p.disabled, onClick: p.onClick, children: p.children,
+    type: 'button', className: 'h-dialog-button', 'data-dialog-button': '', style: p.style, disabled: !!p.disabled, onClick: p.onClick, 'aria-describedby': p['aria-describedby'], children: p.children,
   });
   // Dropdown: um <select> com a mesma interface (rgOptions/selectedOption/onChange(option)).
   const Dropdown = (p) => h('select', {
@@ -136,11 +136,18 @@
       scores: Object.fromEntries(Object.entries(syncScores).map(([id, score], i) => [id, { score, at: 1765000000 + i }])),
     });
   }
+  const STEAM_A = '76561190000000001';
+  const STEAM_B = '76561190000000002';
   // O Save State de mentira. scores: os jogos de lá, com a nota ou null.
   // 900003 igual · 900002 diferente · 900015 só lá · 900006 sem nota lá · 900010 e 900012 não estão lá · 1 não está na Steam
   const site = {
     version: 7, scores: { 1: 99, 900002: 90, 900003: 77, 900006: null, 900015: 66, 900016: null },
     offline: false, revoked: false, tooMany: false, answer: 'waiting', name: 'Marina Alves', calls: [], sent: [], beforeSend: null,
+    // Jogos privados: privateOk é o que a pessoa permite no site; private, os ids; heard, os que já chegaram daqui.
+    // bySteam, os privados que a Steam tornou privados; hidden, as anotações de Ocultos por usuário da Steam.
+    // oldWays: a permissão é de antes de valer nos dois sentidos.
+    privateOk: false, oldWays: false, private: new Set(), bySteam: new Set(), archived: new Set(), heard: new Set(), hide: false, hiddenAt: null,
+    privateDown: false, hidden: {},
   };
   window.__site = site;
   const backend = {
@@ -179,6 +186,7 @@
     save_sync: async (json) => {
       if (typeof json !== 'string') throw new Error('save_sync recebeu ' + typeof json);
       backend.syncFile = json;
+      backend.syncSaves++;
       return true;
     },
     backup_scores: async () => {
@@ -198,6 +206,8 @@
       if (site.offline) return { status: 0, body: null };
       if (site.answer !== 'connected') return { status: 200, body: { state: site.answer } };
       backend.connected = true;
+      backend.canPrivate = site.privateOk;
+      backend.bothWays = site.privateOk && !site.oldWays;
       return { status: 200, body: { state: 'connected', name: site.name } };
     },
     sync_disconnect: async () => {
@@ -238,8 +248,64 @@
       }
       return { status: 200, body: { version: upToDate ? site.version : null, scores, missing } };
     },
+    sync_private_read: async (since) => {
+      site.calls.push('private ' + since);
+      await new Promise((r) => setTimeout(r, 5));
+      if (site.offline || site.privateDown) return { status: 0, body: null };
+      if (site.revoked) return { status: 401, body: null };
+      if (!backend.canPrivate) return { status: 403, body: null };
+      const all = since !== site.version;
+      return { status: 200, body: {
+        version: site.version, hide: site.hide, hiddenAt: site.hiddenAt, bothWays: backend.bothWays,
+        apps: all ? [...site.private] : null,
+        archived: all ? [...site.archived] : null,
+        shown: all ? [...site.heard].filter((app) => app in site.scores && !site.private.has(app)) : null,
+      } };
+    },
+    sync_private_send: async (json) => {
+      const { apps = [], marked = [], unmarked = [], archived = [], hide, seen = null } = JSON.parse(json);
+      for (const [what, list] of Object.entries({ keep: apps, mark: marked, unmark: unmarked, archive: archived })) if (list.length) site.calls.push(what + ' ' + list.length);
+      if (hide !== undefined) site.calls.push(hide ? 'hide' : 'show');
+      await new Promise((r) => setTimeout(r, 5));
+      if (site.offline || site.privateDown) return { status: 0, body: null };
+      if (!backend.canPrivate || (!backend.bothWays && (hide === false || marked.length + unmarked.length + archived.length))) return { status: 403, body: null };
+      const lists = [apps, marked, unmarked, archived];
+      if (lists.flat().some((app) => typeof app !== 'string') || lists.some((list) => list.length > 200)) return { status: 400, body: null };
+      if (hide === undefined && !lists.flat().length) return { status: 400, body: null };
+      const keep = (app) => {
+        site.heard.add(app);
+        if (!site.private.has(app)) site.bySteam.add(app);
+        site.private.add(app);
+      };
+      // Cada jogo de uma lista é ouvido uma vez: tornado público no site, fica público. Marcar vale sempre.
+      for (const app of apps) if (!site.heard.has(app)) keep(app);
+      marked.forEach(keep);
+      for (const app of unmarked) {
+        site.heard.delete(app);
+        if (site.bySteam.delete(app)) site.private.delete(app);
+      }
+      for (const app of archived) if (app in site.scores) site.archived.add(app);
+      if (hide) {
+        site.hide = true;
+        site.hiddenAt = Date.now();
+      } else if (hide === false && site.hiddenAt === seen) site.hide = false;
+      site.version++;
+      return { status: 200, body: { hide: site.hide, hiddenAt: site.hiddenAt } };
+    },
+    sync_hidden: async (json) => {
+      const { steamUser, put, took } = JSON.parse(json);
+      site.calls.push('notes');
+      await new Promise((r) => setTimeout(r, 5));
+      if (site.offline || site.privateDown) return { status: 0, body: null };
+      if (!backend.bothWays) return { status: 403, body: null };
+      if (!/^\d{5,20}$/.test(steamUser) || Object.keys(put).length > 200 || took.length > 200) return { status: 400, body: null };
+      const notes = (site.hidden[steamUser] ??= {});
+      Object.assign(notes, put);
+      for (const app of took) delete notes[app];
+      return { status: 200, body: { hidden: { ...notes } } };
+    },
   };
-  Object.assign(backend, { connected: false, syncFile: '', backups: [], backup: true });
+  Object.assign(backend, { connected: false, syncFile: '', syncSaves: 0, canPrivate: false, bothWays: false, backups: [], backup: true });
   window.__backend = backend;
   const ffi = (plugin, route) => (...args) => plugin === window.__PLUGIN_ID && backendFunctions[route]
     ? backendFunctions[route](...args)
@@ -305,8 +371,10 @@
   let clockOffset = 0;
   const longTimers = new Map();
   const STEAM_HIDDEN = location.hash.includes('steam-hidden');
+  const realTimeout = window.setTimeout.bind(window);
   if (STEAM_HIDDEN || SYNC) {
-    const long = SYNC ? 2000 : 10_000;
+    // Nos jogos privados, também o de 0,3 s que junta as mudanças do filtro: são muitas passagens.
+    const long = location.hash === '#score-sync-private' ? 300 : SYNC ? 2000 : 10_000;
     const realNow = Date.now.bind(Date);
     const realSet = window.setTimeout.bind(window);
     const realClear = window.clearTimeout.bind(window);
@@ -319,7 +387,7 @@
     };
     window.clearTimeout = (id) => (longTimers.delete(id) ? undefined : realClear(id));
     // Conta e nuvem da Steam: a primeira sincronização da sessão ainda não terminou.
-    window.App = { m_CurrentUser: { strSteamID: 'conta-a' } };
+    window.App = { m_CurrentUser: { strSteamID: STEAM_A } };
     window.cloudStorageInternalState = { m_nLastSuccessfulSyncTime: undefined, m_nRequestFailures: 0 };
   }
   const advance = (ms) => {
@@ -491,6 +559,15 @@
       const hidden = this.collectionsFromStorage.get('hidden');
       return !!hidden && hidden.apps.has(id);
     },
+    // O menu Ocultar da Steam. Numa classe, como no cliente: o plugin o acompanha pelo protótipo.
+    __proto__: {
+      SetAppsAsHidden(ids, hide) {
+        const apps = ids.map((id) => window.appStore.GetAppOverviewByAppID(id));
+        const hidden = this.GetCollection('hidden').AsDragDropCollection();
+        if (hide) hidden.AddApps(apps);
+        else hidden.RemoveApps(apps);
+      },
+    },
     BIsVisible(app) {
       const ov = typeof app === 'number' ? window.appStore.GetAppOverviewByAppID(app) : app;
       if (!ov || !ov.visible_in_game_list) return false;
@@ -542,7 +619,7 @@
   const byName = (n) => cols.find((c) => c.m_strName === n);
   const statusOf = (id) => cols.filter((c) => c instanceof StaticCollection && STATUS_NAMES.includes(c.m_strName) && c.apps.has(id)).map((c) => c.m_strName);
   const ov = (id) => window.appStore.GetAppOverviewByAppID(id);
-  const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+  const wait = (ms = 60) => new Promise((r) => realTimeout(r, ms));
   const hooks = () => window.PLUGIN_LIST[window.__PLUGIN_ID].SaveStateHooks;
   const firstOf = (name) => [...byName(name).apps].find((id) => D.apps[id]);
   const sortedLibrary = () => Object.keys(D.apps).map(Number).sort((a, b) => D.apps[a].name.localeCompare(D.apps[b].name));
@@ -1023,12 +1100,12 @@
     check('painel de configurações se chama "Save State for Steam"', panel?.title === 'Save State for Steam', String(panel?.title));
     m = mount(panel.content);
     await wait();
-    const adultField = fieldOf(m.div, 'Esconder jogos adultos');
+    const adultField = fieldOf(m.div, 'Esconder jogos privados');
     const adultToggle = adultField?.querySelector('[data-toggle]');
     const listBtn = adultField?.querySelector('.ss-set-link');
-    check('botão "Esconder jogos adultos" nas configurações, desligado de início', adultToggle?.dataset.toggle === 'false', adultField ? adultField.textContent.slice(0, 80) : '(não achei)');
-    const visibleAdultCount = adultIds.length; // todos os jogos do harness estão visíveis na lista
-    check('configurações mostram quantos jogos adultos há', !!listBtn?.textContent.includes(`${visibleAdultCount} jogo`), listBtn?.textContent);
+    check('botão "Esconder jogos privados" nas configurações, desligado de início', adultToggle?.dataset.toggle === 'false', adultField ? adultField.textContent.slice(0, 80) : '(não achei)');
+    const visibleAdultCount = Object.keys(D.apps).filter((id) => isAdultData(id) || D.apps[id].private).length; // todos os jogos do harness estão visíveis na lista
+    check('configurações mostram quantos jogos adultos há', !!listBtn?.textContent.includes(`(${visibleAdultCount})`), listBtn?.textContent);
 
     const uiBefore = ui.counts[colWithAdult.id];
     const hiddenBefore = JSON.stringify([...(hiddenCol?.m_setAddedManually || [])]);
@@ -1050,7 +1127,7 @@
     check('lista dos jogos começa fechada', listBtn?.getAttribute('aria-expanded') === 'false' && !m.div.textContent.includes(D.apps[adultId].name), listBtn ? listBtn.textContent : '(sem botão)');
     listBtn?.click();
     await wait();
-    check('"Ver os jogos" mostra os nomes no mesmo card', !!adultField.querySelector('.ss-set-games')?.textContent.includes(D.apps[adultId].name) && listBtn.textContent === 'Ocultar a lista', listBtn?.textContent);
+    check('"Ver a lista" mostra os nomes no mesmo card', !!adultField.querySelector('.ss-set-games')?.textContent.includes(D.apps[adultId].name) && listBtn.textContent === 'Fechar a lista', listBtn?.textContent);
 
     adultField.querySelector('[data-toggle]').click();
     await wait();
@@ -1062,39 +1139,30 @@
     const mismatched = cols.filter((c) => /\//.test(ui.headers[c.id])).map((c) => `${c.displayName} ${ui.headers[c.id]}`);
     check('nenhuma coleção com total velho no cabeçalho', mismatched.length === 0, mismatched.join(', '));
 
-    // 12b) incluir jogos privados: os que o usuário marcou como privados na Steam somem com os adultos
+    // 12b) os que o usuário marcou como privados na Steam somem com os adultos
     {
       const privateIds = Object.keys(D.apps).map(Number).filter((id) => D.apps[id].private);
       const privId = privateIds.find((id) => !isAdultData(id));
       const privCol = cols.find((c) => c.id !== 'hidden' && c.apps.has(privId));
       check('fixture tem um jogo privado que não é adulto, numa coleção', !!privId && !!privCol && visibleIds(privCol).includes(privId), String(privId));
-      const labelsInOrder = [...m.div.querySelectorAll('[data-field-label]')].map((l) => l.textContent);
-      const privField = () => fieldOf(m.div, 'Esconder também os privados');
-      const privToggle = () => privField()?.querySelector('[data-toggle]');
-      const hideToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
-      check('"Esconder também os privados" fica logo abaixo de "Esconder jogos adultos", desligado de início',
-        labelsInOrder.indexOf('Esconder também os privados') === labelsInOrder.indexOf('Esconder jogos adultos') + 1 && privToggle()?.dataset.toggle === 'false',
-        labelsInOrder.join(' | '));
-      const privLink = privField()?.querySelector('.ss-set-link');
-      check('configurações mostram quantos jogos privados há (adultos ou não)', privLink?.textContent === `Ver os ${privateIds.length} jogos`, privLink?.textContent);
-      privLink?.click();
+      const hideToggle = () => adultField.querySelector('[data-toggle]');
+      const count = () => adultField.querySelector('.ss-set-link')?.textContent;
+      if (count() === 'Fechar a lista') adultField.querySelector('.ss-set-link').click();
       await wait();
-      check('"Ver os jogos" lista os privados no mesmo card',
-        privateIds.every((id) => privField()?.querySelector('.ss-set-games')?.textContent.includes(D.apps[id].name)));
-      privField()?.querySelector('.ss-set-link')?.click();
+      check('configurações contam os adultos e os privados juntos', count() === `Ver a lista (${visibleAdultCount})`, count());
+      adultField.querySelector('.ss-set-link').click();
+      await wait();
+      const rows = [...adultField.querySelectorAll('.ss-set-games li')].map((li) => li.textContent);
+      check('a lista diz por que cada jogo entra, em ordem alfabética',
+        rows.includes(`${D.apps[privId].name} Privado`) && rows.includes(`${D.apps[adultIds[0]].name} Adulto`) && rows.join() === [...rows].sort((a, b) => a.localeCompare(b)).join(), rows.join(' | '));
+      adultField.querySelector('.ss-set-link').click();
       await wait();
 
+      const shownBefore = ui.counts[privCol.id];
       hideToggle().click();
       await wait();
-      check('com a opção desligada, esconder os adultos deixa o jogo privado à mostra', visibleIds(privCol).includes(privId) && ov(privId).BIsAppBlocked() === false);
-      const shownBefore = ui.counts[privCol.id];
-      privToggle().click();
-      await wait();
-      check('ligar "Esconder também os privados" esconde o jogo privado na hora', !visibleIds(privCol).includes(privId) && ui.counts[privCol.id] === shownBefore - 1,
-        `${shownBefore} → ${ui.counts[privCol.id]}`);
-      check('privados: cabeçalho sem total velho', ui.headers[privCol.id] === `(${shownBefore - 1})`, ui.headers[privCol.id]);
-      check('privados: escolha fica salva neste PC e não vai para a Loja',
-        localStorage.getItem('save-state-steam:hide-private') === 'true' && window.__config.get('hidePrivate') === undefined);
+      check('esconder tira também o jogo privado, com o cabeçalho certo', !visibleIds(privCol).includes(privId) && ui.headers[privCol.id] === `(${shownBefore - 1})`, ui.headers[privCol.id]);
+      check('privados: a escolha não diz nada à Loja', window.__config.get('hidePrivate') === undefined);
       check('privados: o jogo continua na coleção (nada gravado)', privCol.apps.has(privId));
 
       // Marcar outro jogo como privado (aqui ou em outro PC): a Steam troca o conjunto inteiro.
@@ -1106,23 +1174,20 @@
       check('marcar um jogo como privado com o filtro ligado esconde na hora, com o cabeçalho certo',
         !visibleIds(markCol).includes(markId) && ui.counts[markCol.id] === markShown - 1 && ui.headers[markCol.id] === `(${markShown - 1})`,
         `${D.apps[markId]?.name}: ${markShown} → ${ui.counts[markCol.id]} ${ui.headers[markCol.id]}`);
-      check('a lista de privados nas configurações acompanha', privField()?.querySelector('.ss-set-link')?.textContent === `Ver os ${privateIds.length + 1} jogos`,
-        privField()?.querySelector('.ss-set-link')?.textContent);
+      check('a lista nas configurações acompanha', count() === `Ver a lista (${visibleAdultCount + 1})`, count());
       window.appStore.UpdatePrivateApps(new Set(privateIds));
       await wait();
       check('desmarcar mostra de novo, com o cabeçalho certo', visibleIds(markCol).includes(markId) && ui.headers[markCol.id] === `(${markShown})`, ui.headers[markCol.id]);
 
       await openDiag(m.div);
       const privDiag = diagOf(m.div, 'Jogos privados');
-      check('diagnóstico: "Jogos privados" Ativo com a opção ligada', privDiag?.tone === 'ok' && privDiag.value === 'Ativo', JSON.stringify(privDiag));
-      // Desligar a opção com os adultos ainda escondidos. A coleção do jogo privado só tem ele: com o
-      // jogo bloqueado, a Steam nem consulta Ocultos para ela, então trocar só Ocultos não a redesenha.
-      privToggle().click();
+      check('diagnóstico: "Jogos privados" Ativo com os jogos escondidos', privDiag?.tone === 'ok' && privDiag.value === 'Ativo', JSON.stringify(privDiag));
+      // A coleção do jogo privado só tem ele: com o jogo bloqueado, a Steam nem consulta Ocultos para ela,
+      // então trocar só Ocultos não a redesenha.
+      window.appStore.UpdatePrivateApps(new Set(privateIds.filter((id) => id !== privId)));
       await wait();
-      check('desligar "Esconder também os privados" com o filtro ligado mostra de novo uma coleção só de privados',
-        hideToggle()?.dataset.toggle === 'true' && visibleIds(privCol).includes(privId) && ui.headers[privCol.id] === `(${shownBefore})`,
-        `${privCol.displayName} ${ui.headers[privCol.id]}`);
-      check('desligar "Esconder também os privados" grava a escolha', localStorage.getItem('save-state-steam:hide-private') === 'false' && privToggle()?.dataset.toggle === 'false');
+      check('desmarcar o único jogo de uma coleção a redesenha', visibleIds(privCol).includes(privId) && ui.headers[privCol.id] === `(${shownBefore})`, ui.headers[privCol.id]);
+      window.appStore.UpdatePrivateApps(new Set(privateIds));
       hideToggle().click();
       await wait();
       check('mostrar de novo deixa o jogo privado à mostra, com o cabeçalho certo', visibleIds(privCol).includes(privId) && ui.headers[privCol.id] === `(${shownBefore})`, ui.headers[privCol.id]);
@@ -1668,7 +1733,7 @@
       let panic = mount(h(H.PanicButton, {}));
       const button = () => panic.div.querySelector('.ss-panic');
       check('pânico: o olho riscado aparece, com nome para leitores de tela',
-        !!button()?.querySelector('svg') && button()?.getAttribute('aria-label') === 'Esconder jogos adultos agora', panic.div.innerHTML.slice(0, 120));
+        !!button()?.querySelector('svg') && button()?.getAttribute('aria-label') === 'Esconder agora', panic.div.innerHTML.slice(0, 120));
       button().click();
       await wait();
       check('pânico: um clique esconde os jogos adultos e guarda a escolha',
@@ -1679,8 +1744,8 @@
 
       m = mount(settingsPanel().content);
       await wait(80);
-      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
-      check('pânico: nas configurações, "Esconder jogos adultos" aparece ligado', adultToggle()?.dataset.toggle === 'true');
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos privados')?.querySelector('[data-toggle]');
+      check('pânico: nas configurações, "Esconder jogos privados" aparece ligado', adultToggle()?.dataset.toggle === 'true');
       adultToggle().click();
       await wait();
       check('pânico: desligar nas configurações mostra os jogos, grava a escolha e traz o botão de volta',
@@ -1756,7 +1821,7 @@
 
       m = mount(settingsPanel().content);
       await wait(80);
-      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos privados')?.querySelector('[data-toggle]');
       await hideByPanic();
       const timing = window.__config.timing;
       timing.delay = 600;
@@ -1772,7 +1837,7 @@
       const hotkeyDiag = diagOf(m.div, 'Atalho Ctrl+Shift+A');
       check('diagnóstico: atalho Ativo', hotkeyDiag?.tone === 'ok', JSON.stringify(hotkeyDiag));
       check('a descrição do filtro ensina o atalho',
-        /aperte Ctrl\+Shift\+A na Biblioteca ou na Loja/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
+        /aperte Ctrl\+Shift\+A\./.test(fieldOf(m.div, 'Esconder jogos privados')?.textContent ?? ''));
       m.unmount();
       panic.unmount();
     }
@@ -1811,11 +1876,10 @@
       await wait(80);
       await openDiag(m.div);
       const st = () => diagOf(m.div, 'Filtro na Loja');
-      const adultToggle = () => fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]');
+      const adultToggle = () => fieldOf(m.div, 'Esconder jogos privados')?.querySelector('[data-toggle]');
       check('loja: Desligado com o filtro desligado', st()?.tone === 'off', JSON.stringify(st()));
       check('a descrição do filtro fala da Loja e da página de um jogo adulto',
-        /da Biblioteca, da Loja e dos avisos de promoção no sino/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? '') &&
-        /tira você da página de um jogo assim/.test(fieldOf(m.div, 'Esconder jogos adultos')?.textContent ?? ''));
+        /da Biblioteca e dos avisos de promoção no sino os jogos adultos.*na Loja, só os adultos/.test(fieldOf(m.div, 'Esconder jogos privados')?.textContent ?? ''));
       adultToggle().click();
       await wait();
       check('loja: filtro ligado e loja ainda não aberta, Aguardando com a dica',
@@ -1866,7 +1930,7 @@
       const original = cards();
       m = mount(settingsPanel().content);
       await openDiag(m.div);
-      const toggle = () => fieldOf(m.div, 'Esconder jogos adultos').querySelector('[data-toggle]');
+      const toggle = () => fieldOf(m.div, 'Esconder jogos privados').querySelector('[data-toggle]');
       check('sino: com o filtro desligado, a Steam recebe todos os avisos e as props do menu',
         original === groups.map((g) => g.name).join('|') && menu.div.querySelector('[data-popup-props]').dataset.popupProps === 'true');
       toggle().click();
@@ -1988,10 +2052,10 @@
       backend.mode = 'ok';
       m = mount(settingsPanel().content);
       await wait(80);
-      fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]')?.click();
+      fieldOf(m.div, 'Esconder jogos privados')?.querySelector('[data-toggle]')?.click();
       await wait();
       check('exportar: com o filtro adulto ligado, o card avisa que os adultos ficam de fora',
-        message().endsWith('Jogos ocultos e adultos ficam de fora.'), message());
+        message().endsWith('Jogos ocultos, adultos e privados ficam de fora.'), message());
       await save();
       const adultRows = parseCsv((backend.saved.at(-1) ?? '').replace(/^\uFEFF/, ''));
       const adultAppid = (row) => row[adultRows[0].indexOf('appid')];
@@ -1999,7 +2063,7 @@
       check('exportar: com o filtro adulto ligado, os jogos adultos ficam fora do arquivo',
         backend.saved.length === 2 && adultIds.length > 0 && !adultRows.some((row) => adultIds.includes(Number(adultAppid(row)))) &&
         adultRows.some((row) => adultAppid(row) === '900007'), adultIds.join());
-      fieldOf(m.div, 'Esconder jogos adultos')?.querySelector('[data-toggle]')?.click();
+      fieldOf(m.div, 'Esconder jogos privados')?.querySelector('[data-toggle]')?.click();
       await wait();
       m.unmount();
       ov(id).display_name = before.name;
@@ -2384,8 +2448,8 @@
       fieldOf(m.div, label).querySelector('[data-toggle]').click();
       await wait();
     };
-    const ADULT = 'Esconder jogos adultos';
-    const PRIVATE = 'Esconder também os privados';
+    const ADULT = 'Esconder jogos privados';
+    const PRIVATE_IDS = [900002, 900012];
     const DEVICES = 'Esconder em outros aparelhos';
     const status = () => fieldOf(m.div, DEVICES)?.querySelector('[role="status"]')?.textContent ?? '';
     const BY_USER = '900010,900015';
@@ -2406,7 +2470,7 @@
     advance(31_000);
     await wait();
     check('depois da sincronização, todos os jogos entram em Ocultos numa gravação só', writes() === 1 && inHidden() === ALL, `${writes()} · ${inHidden()}`);
-    check('a anotação tem só os jogos que o plugin marcou, na conta certa', mine() === '900002,900012' && Object.keys(ledger()).join() === 'conta-a', JSON.stringify(ledger()));
+    check('a anotação tem só os jogos que o plugin marcou, na conta certa', mine() === '900002,900012' && Object.keys(ledger()).join() === STEAM_A, JSON.stringify(ledger()));
     check('configurações e diagnóstico mostram quantos', status() === '2 jogos colocados em Ocultos.' && diag()?.tone === 'ok', status());
     advance(600_000);
     await wait();
@@ -2432,12 +2496,13 @@
 
     // Privados: só eles saem; o que a Steam ainda não carregou fica anotado.
     let w = writes();
-    await toggle(PRIVATE);
-    check('tirar os privados do filtro tira só eles de Ocultos', writes() === w + 1 && inHidden() === '900010,900012,900015' && mine() === '900012', inHidden());
-    await toggle(PRIVATE);
+    window.appStore.UpdatePrivateApps(new Set([900012]));
+    await wait();
+    check('desmarcar um privado o tira de Ocultos, e só ele', writes() === w + 1 && inHidden() === '900010,900012,900015' && mine() === '900012', inHidden());
+    window.appStore.UpdatePrivateApps(new Set(PRIVATE_IDS));
     advance(31_000);
     await wait();
-    check('incluir os privados de novo os marca', inHidden() === ALL);
+    check('marcado de novo, volta para Ocultos', inHidden() === ALL);
     w = writes();
     const unloaded = overviews.get(900012);
     overviews.delete(900012);
@@ -2481,10 +2546,10 @@
     // Outra conta da Steam neste PC: a anotação da primeira fica guardada.
     hidden.m_setAddedManually = new Set([900015]);
     hidden.UpdateAllApps();
-    window.App.m_CurrentUser.strSteamID = 'conta-b';
+    window.App.m_CurrentUser.strSteamID = STEAM_B;
     advance(31_000);
     await toggle(ADULT);
-    check('outra conta não mexe na anotação da primeira', inHidden() === '900015' && ledger()['conta-a']?.length === 2, JSON.stringify(ledger()));
+    check('outra conta não mexe na anotação da primeira', inHidden() === '900015' && ledger()[STEAM_A]?.length === 2, JSON.stringify(ledger()));
 
     // Falhas: esconder neste PC nunca depende da conta.
     const setItem = Storage.prototype.setItem;
@@ -2518,7 +2583,8 @@
     await toggle(DEVICES);
     check('o aviso continua com a opção desligada', /podem continuar lá/.test(status()) && diag()?.tone === 'error');
     hidden.bAllowsDragAndDrop = true;
-    await toggle(PRIVATE);
+    await toggle(ADULT);
+    await toggle(ADULT);
     check('na próxima mudança, tenta de novo e o aviso some', inHidden() === '900015' && mine() === '' && status() === '' && diag()?.tone === 'off', inHidden());
     m.unmount();
 
@@ -2584,7 +2650,7 @@
     document.getElementById('results').textContent = out.join('\n');
   }
 
-  const SYNC_LABEL = { pt: 'Sincronizar notas com o Save State', en: 'Sync scores with Save State' };
+  const SYNC_LABEL = { pt: 'Sincronizar com o Save State', en: 'Sync with Save State' };
   const syncCard = (root) => fieldOf(root, SYNC_LABEL.pt) ?? fieldOf(root, SYNC_LABEL.en);
 
   // Conectar, conferir a primeira sincronização, sincronizar sozinho, os problemas e desconectar.
@@ -2616,7 +2682,7 @@
       await wait(80);
     };
     const file = () => Object.fromEntries(Object.entries(JSON.parse(backend.scoresFile).scores).map(([id, e]) => [id, e.score]));
-    const row = () => diagOf(m.div, 'Sincronizar notas');
+    const row = () => diagOf(m.div, 'Save State');
     const focused = () => document.activeElement?.textContent;
     const rate = async (appid, n) => {
       const p = mount(h(H.StatusPicker, { overview: { appid } }));
@@ -2630,7 +2696,7 @@
     };
     const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
 
-    check('sem conexão: explica, oferece conectar e não chama o Save State', /^Mantém as suas notas iguais/.test(card().querySelector('.ss-sync p').textContent) && buttons() === 'Conectar' && site.calls.length === 0, `${buttons()} · ${site.calls}`);
+    check('sem conexão: explica, oferece conectar e não chama o Save State', /^Mantém as suas notas e os seus jogos privados em dia/.test(card().querySelector('.ss-sync p').textContent) && buttons() === 'Conectar' && site.calls.length === 0, `${buttons()} · ${site.calls}`);
     check('sem conexão: o diagnóstico diz Desligado', row()?.tone === 'off', JSON.stringify(row()));
 
     await press('Conectar');
@@ -2684,11 +2750,11 @@
     check('Agora não: o foco vai para o botão principal', focused() === 'Ver o que vai mudar', focused());
     await rate(900006, 50);
     await later(60_000);
-    check('Agora não: nada é sincronizado, nem uma nota nova', site.sent.length === 0 && site.calls.at(-1) === 'read -1' && /Nada é sincronizado/.test(status()), `${site.calls.at(-1)} · ${status()}`);
+    check('Agora não: nada é sincronizado, nem uma nota nova', site.sent.length === 0 && !site.calls.slice(-2).includes('send') && site.calls.at(-1) === 'private -1' && /Nada é sincronizado/.test(status()), `${site.calls.at(-1)} · ${status()}`);
     check('ainda por confirmar: o diagnóstico diz Desligado', row()?.tone === 'off', JSON.stringify(row()));
     await press('Ver o que vai mudar', 120);
     backend.backup = false;
-    await press('Sincronizar notas', 120);
+    await press('Começar a sincronizar', 120);
     check('sem a cópia das notas, não sincroniza', site.sent.length === 0 && file()[900002] === 80 && /não deu para gravar/.test(status()), status());
     backend.backup = true;
     const copy = backend.scoresFile;
@@ -2747,7 +2813,7 @@
     await later(3000);
     check('sem resposta: a nota fica gravada aqui e o card diz', file()[900016] === 80 && /^Sem resposta do Save State/.test(status()) && buttons() === 'Tentar agora | Desconectar', status());
     check('sem resposta: o diagnóstico aguarda, sem alarme', row()?.tone === 'waiting', JSON.stringify(row()));
-    check('sem resposta: é rotina, sem a nota de problema nem a dica de abrir a Biblioteca', !card().querySelector('.ss-set-note') && !!diagCard(m.div).querySelector('.ss-diag-tip') === [...diagCard(m.div).querySelectorAll('.ss-diag-row')].some((r) => r.querySelector('[data-tone="waiting"]') && r.querySelector('.ss-diag-label').textContent !== 'Sincronizar notas'));
+    check('sem resposta: é rotina, sem a nota de problema nem a dica de abrir a Biblioteca', !card().querySelector('.ss-set-note') && !!diagCard(m.div).querySelector('.ss-diag-tip') === [...diagCard(m.div).querySelectorAll('.ss-diag-row')].some((r) => r.querySelector('[data-tone="waiting"]') && r.querySelector('.ss-diag-label').textContent !== 'Save State'));
     await press('Tentar agora', 200);
     check('Tentar agora ainda sem resposta: diz', /O Save State ainda não respondeu\.$/.test(status()) && focused() === 'Tentar agora', `${status()} ${focused()}`);
     site.offline = false;
@@ -2755,14 +2821,14 @@
     await wait(100);
     check('volta sozinha e envia o que esperava', site.scores[900016] === 80 && /^Conectado como/.test(status()), status());
 
-    window.App.m_CurrentUser.strSteamID = 'conta-b';
+    window.App.m_CurrentUser.strSteamID = STEAM_B;
     const quiet = site.calls.length;
     await rate(900016, 90);
     await later(3000);
     check('outro usuário da Steam: nada sai nem entra, e o nome da conta não aparece', site.calls.length === quiet && /outro usuário da Steam/.test(status()) && !card().textContent.includes('Marina') && buttons() === 'Desconectar', `${status()} · ${buttons()}`);
     check('com problema, o card não diz também que sincronizou', !/Sincronizado\./.test(status()), status());
     check('outro usuário: o diagnóstico diz Pausado', row()?.tone === 'warn' && row()?.value === 'Pausado', JSON.stringify(row()));
-    window.App.m_CurrentUser.strSteamID = 'conta-a';
+    window.App.m_CurrentUser.strSteamID = STEAM_A;
     await later(301_000);
     mount(h(H.StatusPicker, { overview: { appid: 900003 } })).unmount();
     await wait(600 + 100);
@@ -2773,7 +2839,7 @@
     copyButton(m.div)?.click();
     await wait(120);
     restoreClipboard();
-    check('o relatório copiado tem a linha, sem o nome da conta nem o código', /Sincronizar notas: Ativo/.test(copied) && !/Marina|BCDF/.test(copied), copied.match(/Sincronizar notas.*/)?.[0]);
+    check('o relatório copiado tem a linha, sem o nome da conta nem o código', /Save State: Ativo/.test(copied) && !/Marina|BCDF/.test(copied), copied.match(/Save State:.*/)?.[0]);
 
     // ---------- desconectar ----------
     await press('Desconectar');
@@ -2794,7 +2860,7 @@
     await press('Conectar');
     site.answer = 'connected';
     await later(5000);
-    await press('Sincronizar notas', 250);
+    await press('Começar a sincronizar', 250);
     check('conectar de novo passa pelo resumo outra vez', backend.backups.length === 2 && file()[900016] === 90, String(file()[900016]));
     site.revoked = true;
     const mine = JSON.stringify(file());
@@ -2811,19 +2877,428 @@
     site.offline = false;
     site.answer = 'connected';
     await later(5000);
-    await press('Ligar a sincronização', 250);
+    await press('Começar a sincronizar', 250);
     await press('Desconectar');
     site.offline = true;
     await press('Desconectar', 150);
     check('desconectar sem rede: diz como terminar no site', /Para terminar, remova-o nas Configurações/.test(status()), status());
 
-    const words = m.div.textContent + JSON.stringify(row());
-    check('nenhum texto do card fala em jogo escondido ou privado', !/ocult|escond|privad/i.test(card().textContent + (row()?.hint ?? '')), words.length + ' caracteres');
+    check('o card não diz que há jogos escondidos neste PC', !/ocult|escond/i.test(card().textContent + (row()?.hint ?? '')), card().textContent);
     m.unmount();
 
     out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
     document.title = fails === 0 ? 'PASS' : 'FAIL';
     document.getElementById('results').textContent = out.join('\n');
+  }
+
+  // Os jogos privados com o Save State (modo score-sync-private): um PC que só sincronizava notas,
+  // permitir de novo, confirmar, cada mudança de um lado e do outro, e desconectar.
+  // Adultos: 900010 e 900012 · privados na Steam: 900002 e 900012.
+  async function runPrivateSyncTests() {
+    const out = [];
+    let fails = 0;
+    const check = (name, cond, extra) => {
+      if (!cond) fails++;
+      out.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? `  — ${extra}` : ''}`);
+    };
+    const H = hooks();
+    const backend = window.__backend;
+    site.scores[900012] = null;
+    ov(900010).app_type = 8; // uma demo adulta que o Save State não conhece
+    await wait(300);
+    const m = mount(settingsPanel().content);
+    await openDiag(m.div);
+    const card = () => fieldOf(m.div, SYNC_LABEL.pt);
+    const status = () => card().querySelector('[role="status"]').textContent;
+    const text = () => card().textContent;
+    const buttons = () => [...card().querySelectorAll('button')].map((b) => b.textContent + (b.disabled ? ' (off)' : '')).join(' | ');
+    const focused = () => document.activeElement?.textContent;
+    const press = async (label, ms = 120) => {
+      const b = [...card().querySelectorAll('button')].find((x) => x.textContent === label);
+      if (!b) throw new Error(`sem o botão ${label}: ${buttons()}`);
+      b.focus();
+      b.click();
+      await wait(ms);
+    };
+    const later = async (ms) => {
+      await wait(30);
+      advance(400); // as mudanças do filtro são juntadas por 0,3 s
+      await wait(30);
+      advance(ms);
+      await wait(120);
+    };
+    const toggle = async (label) => {
+      fieldOf(m.div, label).querySelector('[data-toggle]').click();
+      await wait(60);
+    };
+    const ADULT = 'Esconder jogos privados';
+    const gone = (...ids) => ids.every((id) => ov(id).BIsAppBlocked());
+    const shown = (...ids) => ids.every((id) => !ov(id).BIsAppBlocked());
+    const there = () => [...site.private].sort().join();
+    const asked = (what) => site.calls.filter((c) => c.startsWith(what)).length;
+    const rate = async (appid, n) => {
+      const p = mount(h(H.StatusPicker, { overview: { appid } }));
+      await wait();
+      p.div.querySelector('.ss-score').click();
+      await wait(120);
+      [...document.querySelectorAll('.ss-score-pop button')].find((b) => b.textContent === String(n)).click();
+      await wait(80);
+      p.unmount();
+      await wait(40);
+    };
+    const panic = async () => {
+      const p = mount(h(H.PanicButton, {}));
+      await wait();
+      const b = p.div.querySelector('button');
+      const label = b?.getAttribute('aria-label');
+      b?.click();
+      await wait(200);
+      p.unmount();
+      return label;
+    };
+    const elsewhere = () => {
+      site.hide = true;
+      site.hiddenAt = Date.now();
+      site.version++;
+    };
+    const allow = async (scoresOnly = false) => {
+      site.privateOk = !scoresOnly;
+      site.answer = 'connected';
+      await later(5000);
+    };
+
+    // ---------- só notas ----------
+    const file = () => JSON.parse(backend.syncFile).private;
+    const minute = () => later(61_000);
+    const hidden = window.collectionStore.GetCollection('hidden');
+    const inHidden = (...ids) => ids.every((id) => hidden.apps.has(id));
+    const dump = () => `${there()} · ocultos ${[...hidden.apps].sort().join()} · arquivados ${[...site.archived].join()} · ${site.calls.slice(-8).join()}`;
+    const privateInSteam = (...ids) => window.appStore.UpdatePrivateApps(new Set(ids));
+    const onSite = (change) => {
+      change();
+      site.version++;
+    };
+    const card2 = () => fieldOf(m.div, ADULT).textContent;
+    window.cloudStorageInternalState.m_nLastSuccessfulSyncTime = 1;
+
+    // ---------- só notas ----------
+    check('sem a conta, a descrição não fala dela', !/Save State|em que você entrou/.test(card2()), card2());
+    await press('Conectar');
+    await allow(true);
+    check('o site só permitiu notas: o resumo só fala de notas', !/privad|escond|arquiv/i.test(text()) && /Começar a sincronizar \| Agora não/.test(buttons()), text());
+    await press('Começar a sincronizar', 300);
+    check('PC só com notas: diz, e oferece permitir', /Permita este PC de novo no savestate\.gg/.test(text()) && buttons() === 'Permitir no savestate.gg | Sincronizar agora | Desconectar', `${buttons()} ${text()}`);
+    await toggle(ADULT);
+    await minute();
+    await press('Sincronizar agora', 250);
+    check('sem permissão: pergunta uma vez só e não envia nada', asked('private') === 1 && there() === '' && !asked('hide') && !asked('notes'), site.calls.join());
+    check('Sincronizar agora mantém o foco', focused() === 'Sincronizar agora', focused());
+    await press('Permitir no savestate.gg');
+    await rate(900016, 80);
+    await later(3000);
+    check('com o código na tela, as notas continuam sincronizando', !!card().querySelector('.ss-sync-code') && site.scores[900016] === 80, String(site.scores[900016]));
+    site.answer = 'refused';
+    await later(5000);
+    check('recusado: diz que as notas continuam, e dá para voltar', status() === 'Não foi permitido no site. As notas continuam sincronizando.' && buttons() === 'Pedir um código novo | Voltar', `${status()} ${buttons()}`);
+    await press('Voltar');
+
+    // ---------- permitido antes de valer nos dois sentidos ----------
+    site.oldWays = true;
+    await press('Permitir no savestate.gg');
+    await allow();
+    check('permissão antiga: as notas seguem, e pede para permitir de novo', /^Conectado como/.test(status()) && /^Permitir no savestate\.gg/.test(buttons()) && there() === '', `${status()} ${buttons()}`);
+    site.oldWays = false;
+
+    // ---------- permitir ----------
+    // Escondidos aqui: 900010 (demo adulta, fora do Save State), 900002 e 900012 (privados na Steam). 900015
+    // foi ocultado à mão. No Save State: 900006 privado, 900004 arquivado.
+    site.scores[900004] = null;
+    site.private.add('900006');
+    site.archived.add('900004');
+    await press('Permitir no savestate.gg');
+    await allow();
+    const rows = () => [...card().querySelectorAll('.ss-sync-counts li')].map((li) => li.querySelector('span').textContent + ' ' + li.querySelector('b').textContent).join(' | ');
+    check('permitido: diz o que muda antes de mudar', rows() === 'Privados na Steam, ficam privados no Save State 2 | Privados no Save State, escondidos aqui também 1 | Ocultos à mão na Steam, são arquivados no Save State 1 | Arquivados no Save State, vão para Ocultos na Steam 1', rows());
+    check('e o que ainda não está lá, e que vale em todos os lugares', /1 jogo ainda não está no Save State\. Isso vale quando você o adicionar\./.test(text()) && /esconder ou mostrar vale em todos os lugares/.test(text()) && buttons() === 'Confirmar mudanças | Agora não', `${text()} ${buttons()}`);
+    check('nada foi enviado ainda', there() === '900006' && !asked('hide') && !asked('archive'), dump());
+    await press('Agora não');
+    check('Agora não: diz o que falta', /até você confirmar\./.test(text()) && buttons() === 'Ver o que vai mudar | Sincronizar agora | Desconectar', buttons());
+    await minute();
+    check('sem confirmar, nada é enviado', there() === '900006' && !site.hide, dump());
+    await press('Ver o que vai mudar', 200);
+    await press('Confirmar mudanças', 400);
+    check('confirmado: os escondidos ficam privados, também os que ainda não estão lá', there() === '900002,900006,900010,900012', dump());
+    check('escondidos aqui: a conta esconde em todos os lugares', site.hide && asked('hide') === 1, dump());
+    check('o ocultado à mão foi arquivado, e o privado de lá some daqui', site.archived.has('900015') && gone(900006, 900010), dump());
+    check('depois de confirmar: só "Sincronizado."', status() === 'Conectado como Marina Alves.Sincronizado.' && buttons() === 'Sincronizar agora | Desconectar', `${status()} ${buttons()}`);
+    check('com a conta, a descrição diz que vale em todos os lugares', /Vale em todos os lugares em que você entrou/.test(card2()), card2());
+    await later(31_000);
+    await minute();
+    check('o arquivado de lá vai para Ocultos, com a anotação na conta', inHidden(900004) && site.hidden[STEAM_A][900004] === 'archived' && site.hidden[STEAM_A][900015] === 'archived', JSON.stringify(site.hidden) + dump());
+    check('arquivar não torna privado', !site.private.has('900004') && !site.private.has('900015'), there());
+
+    // ---------- esconder e mostrar ----------
+    const calls = site.calls.length;
+    await toggle(ADULT);
+    await wait(150);
+    check('mostrar aqui mostra em todos os lugares, na hora', shown(900002, 900006, 900010) && !site.hide && asked('show') === 1, dump());
+    check('mostrar não torna nada público, e os arquivados continuam em Ocultos', there() === '900002,900006,900010,900012' && inHidden(900004, 900015), dump());
+    const said = text().replace(/Última sincronização [^.]*\./, '');
+    elsewhere();
+    await minute();
+    check('escondido em outro lugar esconde aqui', gone(900006, 900010, 900012), dump());
+    onSite(() => { site.hide = false; });
+    await minute();
+    check('mostrado em outro lugar mostra aqui', shown(900006, 900010, 900012), dump());
+    check('nada daqui repetiu o que a conta mandou, e o card não conta', asked('show') === 1 && asked('hide') === 1 && text().replace(/Última sincronização [^.]*\./, '') === said, `${site.calls.slice(calls).join()} ${text()}`);
+    const label = await panic();
+    check('o botão daqui esconde e avisa a conta na hora', label === 'Esconder agora' && gone(900006, 900010) && asked('hide') === 2 && site.hide, `${label} ${dump()}`);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, shiftKey: true, key: 'A', code: 'KeyA' }));
+    await wait(200);
+    check('Ctrl+Shift+A mostra em todos os lugares', shown(900006) && !site.hide, dump());
+    site.offline = true;
+    await panic();
+    check('sem resposta: esconde aqui, guarda a escolha e diz que falta salvar', gone(900006, 900010) && !site.hide && file().pressed === 'hide' && /Ainda não foi salvo na sua conta/.test(card2()), card2());
+    site.offline = false;
+    await minute();
+    check('quando o Save State volta, a escolha chega', site.hide && file().pressed === null && !/Ainda não foi salvo/.test(card2()), dump());
+    site.offline = true;
+    await toggle(ADULT);
+    await wait(150);
+    elsewhere(); // escondido de novo em outro lugar, enquanto este PC está sem rede
+    site.offline = false;
+    await minute();
+    check('um "mostrar" atrasado não vence um "esconder" mais novo, e o card diz o que fazer', site.hide && gone(900006, 900010) && /Desligue mais uma vez para mostrar os jogos/.test(card2()), `${card2()} ${dump()}`);
+    await toggle(ADULT);
+    await wait(150);
+    check('desligar mais uma vez mostra', !site.hide && shown(900006) && !/mais uma vez/.test(card2()), dump());
+    site.offline = true;
+    await panic();
+    await toggle(ADULT);
+    await panic();
+    site.offline = false;
+    await minute();
+    check('vários toques sem rede: só o último vale', site.hide && gone(900006) && file().pressed === null, dump());
+
+    // ---------- jogo a jogo ----------
+    window.MainWindowBrowserManager = { m_lastLocation: { pathname: '/library/app/900003' }, m_history: { push: (p) => window.__went.push(p) } };
+    window.__went = [];
+    onSite(() => site.private.add('900003'));
+    await minute();
+    check('privado no Save State: some daqui em até um minuto, e a página dele fecha', gone(900003) && window.__went.length === 1, window.__went.join());
+    window.MainWindowBrowserManager.m_lastLocation.pathname = '/library/home';
+    onSite(() => { site.private.delete('900003'); site.private.delete('900012'); site.bySteam.delete('900012'); });
+    await minute();
+    check('tornado público no Save State: volta aqui, mesmo adulto, e continua público', shown(900003, 900012) && !site.private.has('900012') && gone(900010), dump());
+    privateInSteam(900002);
+    await later(3000);
+    check('desmarcar um adulto na Steam não muda nada lá', !asked('unmark') && shown(900012), dump());
+    privateInSteam(900002, 900012);
+    await wait(60);
+    check('marcar na Steam vence: some na hora', gone(900012));
+    await later(3000);
+    check('e fica privado no Save State de novo', site.private.has('900012') && asked('mark') === 1, dump());
+    privateInSteam(900002, 900012, 900016);
+    await later(3000);
+    check('marcar um jogo na Steam o torna privado lá', site.private.has('900016') && gone(900016), dump());
+    privateInSteam(900002, 900012);
+    await later(3000);
+    check('desmarcar o torna público lá, se foi a Steam que o tornou privado', !site.private.has('900016') && shown(900016), dump());
+    onSite(() => site.private.add('900016'));
+    await minute();
+    privateInSteam(900002, 900012, 900016);
+    await later(3000);
+    privateInSteam(900002, 900012);
+    await later(3000);
+    check('um que a pessoa tornou privado lá continua privado', site.private.has('900016') && gone(900016), dump());
+    const unmarks = asked('unmark');
+    privateInSteam();
+    await later(3000);
+    privateInSteam(900002, 900012);
+    await later(3000);
+    check('a lista da Steam esvaziar e voltar não muda nada', asked('unmark') === unmarks && there() === '900002,900006,900010,900012,900016', dump());
+    site.privateDown = true;
+    await rate(900016, 60);
+    privateInSteam(900002, 900012, 900003);
+    await later(3000);
+    await press('Tentar agora', 250);
+    check('as notas foram e os privados não: diz que o resto vai depois', site.scores[900016] === 60 && /^Não deu para salvar todos os jogos\./.test(status()), status());
+    site.privateDown = false;
+    await minute();
+    check('o resto vai quando o Save State responde', site.private.has('900003'), dump());
+    privateInSteam(900002, 900012);
+    await later(3000);
+
+    const reads = asked('private');
+    const saves = backend.syncSaves;
+    const notes = asked('notes');
+    await minute();
+    await minute();
+    check('sem novidade, não lê, não anota e não grava de novo', asked('private') === reads && asked('notes') === notes && backend.syncSaves <= saves + 1 && site.calls.at(-1).startsWith('read'), `${dump()} ${saves} ${backend.syncSaves}`);
+    window.dispatchEvent(new Event('focus'));
+    await wait(100);
+    const before = asked('read');
+    advance(10_000);
+    window.dispatchEvent(new Event('focus'));
+    await wait(150);
+    check('voltar para a janela confere na hora', asked('read') === before + 1, `${before} ${asked('read')}`);
+
+    let copied = '';
+    stubClipboard(async (t) => { copied = t; });
+    copyButton(m.div)?.click();
+    await wait(120);
+    restoreClipboard();
+    check('o relatório diz private=on, sem nomes nem números de jogos', /Save State: Ativo \(private=on window=visible\)/.test(copied) && !/Marina|9000\d\d|7656119/.test(copied) && !Object.values(D.apps).some((a) => copied.includes(a.name)), copied.match(/Save State:.*/)?.[0]);
+
+    // ---------- Ocultos ----------
+    await toggle(ADULT);
+    await wait(150);
+    onSite(() => { site.archived.delete('900004'); site.archived.delete('900015'); });
+    await minute();
+    check('trazidos de volta no site: saem de Ocultos, também o que tinha sido ocultado à mão', !inHidden(900004) && !inHidden(900015), dump());
+    window.collectionStore.SetAppsAsHidden([900004], true);
+    await later(3000);
+    check('ocultar à mão na Steam arquiva no Save State', site.archived.has('900004') && inHidden(900004), dump());
+    window.collectionStore.SetAppsAsHidden([900004], false);
+    await later(31_000);
+    check('tirar um arquivado de Ocultos não o desarquiva: ele volta', inHidden(900004) && site.archived.has('900004'), dump());
+    window.collectionStore.SetAppsAsHidden([900010, 900012], true);
+    await later(3000);
+    check('um adulto ocultado à mão com os jogos à mostra também é arquivado; fora do Save State, espera', site.archived.has('900012') && !site.archived.has('900010') && file().toArchive['900010'] === true, dump());
+    onSite(() => { site.scores[900010] = null; });
+    await minute();
+    check('adicionado ao Save State, é arquivado', site.archived.has('900010'), dump());
+    onSite(() => { site.archived.clear(); });
+    await minute();
+    check('e tudo volta quando o site traz de volta', !inHidden(900004) && !inHidden(900010) && !inHidden(900012), dump());
+
+    const devices = 'Esconder em outros aparelhos';
+    await toggle(devices);
+    await toggle(ADULT);
+    await later(31_000);
+    await minute();
+    check('com "Esconder em outros aparelhos", os escondidos entram em Ocultos e nas anotações da conta', inHidden(900002, 900010, 900012) && site.hidden[STEAM_A][900012] === 'private', JSON.stringify(site.hidden));
+    // Outro PC conectado colocou 900005 em Ocultos: a nuvem traz o jogo, e a conta diz por quê.
+    onSite(() => { site.private.add('900005'); site.hidden[STEAM_A][900005] = 'private'; });
+    hidden.AddApps([ov(900005)]);
+    await minute();
+    check('o que outro PC colocou não é arquivado', !site.archived.has('900005') && !asked('archive 5'), dump());
+    await toggle(devices);
+    await wait(100);
+    check('desligar a opção aqui tira os jogos de Ocultos', !inHidden(900012) && !inHidden(900005) && gone(900012), dump());
+    await minute();
+    site.hidden[STEAM_A][900005] = 'private';
+    hidden.AddApps([ov(900005)]);
+    await minute();
+    await toggle(ADULT);
+    await later(31_000);
+    await minute();
+    check('mostrar tira de Ocultos também o que outro PC colocou', !inHidden(900005) && !site.archived.has('900005') && !Object.values(site.hidden[STEAM_A]).includes('private'), JSON.stringify(site.hidden) + dump());
+
+    // ---------- outro usuário e desconectar ----------
+    window.App.m_CurrentUser.strSteamID = STEAM_B;
+    const quiet = site.calls.length;
+    await panic();
+    privateInSteam(900002);
+    await minute();
+    check('outro usuário da Steam: nada sai', site.calls.length === quiet, site.calls.slice(quiet).join());
+    window.App.m_CurrentUser.strSteamID = STEAM_A;
+    privateInSteam(900002, 900012);
+    await later(301_000);
+    mount(h(H.StatusPicker, { overview: { appid: 900003 } })).unmount();
+    await wait(700);
+    check('de volta: continua', site.calls.length > quiet && /^Conectado como/.test(status()), status());
+    onSite(() => { site.archived.add('900004'); });
+    if (!gone(900010)) await toggle(ADULT);
+    await minute();
+    await later(31_000);
+    await press('Desconectar');
+    check('desconectar diz que os privados continuam', /os jogos privados continuam privados/.test(status()), status());
+    const kept = there();
+    await press('Desconectar', 200);
+    await minute();
+    check('desconectado: os arquivados continuam em Ocultos', inHidden(900004), dump());
+    check('desconectado: nada reaparece sozinho, nem fica timer', gone(900006, 900010) && there() === kept && longTimers.size === 0, `${there()} ${longTimers.size}`);
+    await toggle(ADULT);
+    await later(0);
+    await toggle(ADULT);
+    await wait(60);
+    check('depois de a pessoa mostrar os jogos, valem só os escondidos daqui', shown(900006) && gone(900010));
+    await toggle(ADULT);
+
+    // ---------- a primeira conexão com tudo ----------
+    // A conta já esconde os privados; aqui eles estão à vista.
+    await later(0);
+    site.hide = true;
+    site.hiddenAt = Date.now();
+    await press('Conectar');
+    await allow();
+    check('um resumo só, com as notas e os privados', /^Conectado como Marina Alves\./.test(status()) && /A sua conta está escondendo os jogos privados, então confirmar também os esconde neste PC/.test(text()) && buttons() === 'Confirmar mudanças | Agora não', text());
+    check('o botão de confirmar aponta para o que muda', /^Conectado como.*A sua conta está escondendo/.test(card().querySelector('button').getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id).textContent).join(' ')));
+    check('antes de confirmar, nada some', shown(900006, 900010));
+    await press('Confirmar mudanças', 400);
+    check('confirmado: esconde aqui o que a conta esconde', gone(900006, 900010, 900012) && there() === kept, there());
+
+    // ---------- permitir de novo com outra conta ----------
+    await press('Desconectar');
+    await press('Desconectar', 200);
+    await press('Conectar');
+    await allow(true);
+    await press('Começar a sincronizar', 300);
+    await press('Permitir no savestate.gg');
+    site.name = 'Outra Conta';
+    site.private.clear();
+    site.scores = { 900003: 10, 900012: null };
+    site.version += 5;
+    const local = backend.scoresFile;
+    const sent = site.sent.length;
+    await allow();
+    check('outra conta: volta ao resumo completo, sem mexer nas notas', /^Conectado como Outra Conta\./.test(status()) && /vale a do Save State/.test(text()) && backend.scoresFile === local && site.sent.length === sent, text());
+    await press('Agora não');
+    await minute();
+    check('sem confirmar, as notas esperam', backend.scoresFile === local && site.sent.length === sent && /Nada é sincronizado/.test(status()), status());
+    m.unmount();
+
+    out.unshift(`${fails === 0 ? 'ALL PASS' : `${fails} FAIL`} (${out.length} checks)`);
+    document.title = fails === 0 ? 'PASS' : 'FAIL';
+    document.getElementById('results').textContent = out.join('\n');
+  }
+
+  // As telas dos jogos privados (#settings-sync-private-<tela>).
+  async function showPrivateScreen(screen, press) {
+    const toggle = (label) => [fieldOf(document, label[0]), fieldOf(document, label[1])].find(Boolean).querySelector('[data-toggle]').click();
+    window.cloudStorageInternalState.m_nLastSuccessfulSyncTime = 1;
+    if (screen === 'none') window.appStore.UpdatePrivateApps(new Set());
+    else if (!['hides-now', 'partly'].includes(screen)) toggle(['Esconder jogos privados', 'Hide private games']);
+    if (screen === 'one' || screen === 'hides-now') site.scores[900012] = null;
+    if (screen === 'many') for (const id of [900010, 900012]) site.scores[id] = null;
+    if (screen === 'many') site.archived = new Set(['900004', '900005', '900009']);
+    if (screen === 'first') site.archived = new Set(['900004']);
+    if (screen === 'none') site.archived = new Set(['900015']);
+    if (screen === 'hides-now') site.hide = true;
+    if (screen === 'first') site.private = new Set(['900006', '900015']);
+    const allow = async (ok, ms = 150) => {
+      site.privateOk = ok;
+      site.answer = 'connected';
+      advance(5000);
+      await wait(ms);
+    };
+    await press();
+    if (screen === 'first') return allow(true);
+    await allow(false);
+    await press(0, 300);
+    if (screen === 'scores-only') return;
+    await press();
+    if (screen === 'refused') {
+      site.answer = 'refused';
+      advance(5000);
+      return wait(150);
+    }
+    await allow(true);
+    if (['none', 'one', 'many', 'later', 'hides-now'].includes(screen)) return;
+    if (screen === 'unconfirmed') return press(1);
+    site.privateDown = screen === 'partly';
+    await press(0, 300);
   }
 
   // Cada tela do card de sincronizar, para as imagens (#settings-sync-<tela>).
@@ -2833,6 +3308,7 @@
       await wait(ms);
     };
     if (screen === 'off') return;
+    if (screen.startsWith('private-')) return showPrivateScreen(screen.slice('private-'.length), press);
     if (screen === 'unreachable') site.offline = true;
     if (screen === 'too-many') site.tooMany = true;
     if (screen === 'nothing') site.scores = {};
@@ -2846,10 +3322,10 @@
     if (screen === 'postponed') return press(1);
     await press(0, 300);
     if (screen === 'synced') return;
-    if (screen === 'other-user') window.App.m_CurrentUser.strSteamID = 'conta-b';
+    if (screen === 'other-user') window.App.m_CurrentUser.strSteamID = STEAM_B;
     if (screen === 'offline') site.offline = true;
     if (screen === 'ended') site.revoked = true;
-    if (screen === 'leaving') return press(1);
+    if (screen === 'leaving') return syncCard(document).querySelector('[data-leave]').click();
     await press(0, 200);
   }
 
@@ -3053,7 +3529,7 @@
       }
       [...document.querySelectorAll('.ss-set-row')].find((r) => r.querySelector('.ss-set-name')?.textContent === 'IGNORED')?.querySelector('[data-toggle]')?.click();
       document.querySelector('.ss-diag-head .ss-set-link')?.click();
-      const adultField = fieldOf(document.body, 'Esconder jogos adultos') ?? fieldOf(document.body, 'Hide adult games');
+      const adultField = fieldOf(document.body, 'Esconder jogos privados') ?? fieldOf(document.body, 'Hide private games');
       adultField?.querySelector('.ss-set-link')?.click();
       await wait(80);
     }
@@ -3070,7 +3546,7 @@
       advance(16_000);
       if (mode === 'settings-steam-hidden-stuck') {
         window.collectionStore.GetCollection('hidden').bAllowsDragAndDrop = false;
-        (fieldOf(document.body, 'Esconder jogos adultos') ?? fieldOf(document.body, 'Hide adult games')).querySelector('[data-toggle]').click();
+        (fieldOf(document.body, 'Esconder jogos privados') ?? fieldOf(document.body, 'Hide private games')).querySelector('[data-toggle]').click();
       }
       document.querySelector('.ss-diag-head .ss-set-link')?.click();
       await wait(80);
@@ -3093,6 +3569,7 @@
       else if (mode === 'patches-esm') runEsmPatchTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'scores-locked') runScoreLockTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'score-sync') runSyncTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
+      else if (mode === 'score-sync-private') runPrivateSyncTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode === 'steam-hidden') runSteamHiddenTests().catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('start-hidden')) runStartTests(mode).catch((e) => { document.title = 'FAIL'; document.getElementById('results').textContent = 'ERRO: ' + (e && e.stack || e); });
       else if (mode.startsWith('settings')) renderSettings(mode);

@@ -19,12 +19,12 @@ These instructions apply to contributors using any editor, coding assistant, or 
 | Browser preferences and legacy migration | `frontend/preferences.ts` |
 | Picker, badges, and right-click menu | `frontend/components.tsx`, `frontend/context-menu.tsx`, `frontend/save-state-steam.css` |
 | Adult filtering, the panic button, the show shortcut and the settings panel | `frontend/adult-filter.ts`, `frontend/panic-button.tsx`, `frontend/adult-hotkey.ts`, `frontend/settings.tsx`, `shared/adult-content.ts` |
-| Hide on other devices (the account's Hidden collection) | `frontend/steam-hidden.ts` |
+| Hide on other devices, and games archived on Save State (the account's Hidden collection) | `frontend/steam-hidden.ts` |
 | Store pages (the adult filter in the Store and the wishlist) | `webkit/index.ts` |
 | Integration diagnostics and the bug report | `frontend/diagnostics.ts`, `frontend/patch-check.ts` (whether the patches reached Steam) |
 | Game list CSV export | `frontend/export.ts`, `save_games_csv` in `backend/main.lua` |
 | Game scores: chip, popover and scores file | `frontend/score-picker.tsx`, `frontend/scores.ts`, `load_scores` and `save_scores` in `backend/main.lua` |
-| Score sync with Save State: the card, when to sync, merging, calls to the site | `frontend/sync-settings.tsx`, `frontend/score-sync.ts`, `frontend/score-merge.ts`, `sync_*` in `backend/main.lua` |
+| Sync with Save State: the card, when to sync, merging scores, private and archived games, calls to the site | `frontend/sync-settings.tsx`, `frontend/score-sync.ts`, `frontend/score-merge.ts`, `frontend/private-sync.ts`, `frontend/sync-calls.ts`, `sync_*` in `backend/main.lua` |
 | Automatic moves: to PLAYING on launch, and the pause to ON HOLD | `frontend/auto-hold.ts` |
 | Reproduction and behavior checks | `test/harness-runtime.js`, `test/fixtures/library.js`, `test/webkit-runtime.js` |
 

@@ -15,7 +15,6 @@ import {
   getPrivateHookState,
   isHidingAdult,
   isHidingOnStart,
-  isHidingPrivate,
 } from './adult-filter';
 import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
@@ -23,7 +22,7 @@ import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserColl
 import { strings } from './localization';
 import { getPatchScan, missingPatchesFor, subscribePatchScan } from './patch-check';
 import { readPreference } from './preferences';
-import { getSteamHiddenInfo, isHidingInSteam } from './steam-hidden';
+import { getSteamHiddenInfo, hasHandHook, isHidingInSteam } from './steam-hidden';
 import { hasSteamKeyboardPause } from './steam-keyboard';
 
 const { common, diagnostics: text, labels, sync: syncText } = strings;
@@ -300,7 +299,7 @@ function adultCheck(): Check {
 function privateCheck(): Check {
   const id = 'private';
   const label = labels.private;
-  if (!isHidingPrivate()) return { id, label, tone: 'off', value: common.off };
+  if (!isHidingAdult()) return { id, label, tone: 'off', value: common.off };
   const state = getAdultFilterState();
   if (state === 'pending') return { id, label, tone: 'waiting', value: text.loading };
   if (state === 'failed') return { id, label, tone: 'error', value: text.unavailable, hint: text.adultUnavailable };
@@ -317,7 +316,7 @@ function hideInSteamCheck(): Check {
   const id = 'hideInSteam';
   const label = labels.hideInSteam;
   const { state, count } = getSteamHiddenInfo();
-  const note = `marked=${count}`;
+  const note = `marked=${count}${hasHandHook() ? '' : ' no-hide-hook'}`;
   if (state === 'stuck') return { id, label, tone: 'error', value: text.failed, hint: text.hideInSteamStuck, note };
   if (!isHidingInSteam()) return { id, label, tone: 'off', value: common.off };
   if (state === 'failed') return { id, label, tone: 'error', value: text.failed, hint: text.hideInSteamFailed, note };
@@ -435,11 +434,14 @@ function scoresCheck(): Check {
 // O relatório nunca leva o nome da conta, o do PC nem o código.
 export type ScoreSyncKind = 'loading' | 'off' | 'on' | 'offline' | 'ended' | 'user' | 'file' | 'file-write';
 let scoreSync: ScoreSyncKind = 'loading';
+let scoreSyncNote = '';
 
 /** Chamado por score-sync.ts a cada mudança. */
-export function reportScoreSync(next: ScoreSyncKind) {
-  if (next === scoreSync) return;
+export function reportScoreSync(next: ScoreSyncKind, privateGames: string, watched: boolean) {
+  const note = next === 'on' || next === 'offline' ? `private=${privateGames} window=${watched ? 'visible' : 'none'}` : '';
+  if (next === scoreSync && note === scoreSyncNote) return;
   scoreSync = next;
+  scoreSyncNote = note;
   changed();
 }
 
@@ -452,9 +454,9 @@ function scoreSyncCheck(): Check {
     case 'off':
       return { id, label, tone: 'off', value: common.off };
     case 'on':
-      return { id, label, tone: 'ok', value: text.active };
+      return { id, label, tone: 'ok', value: text.active, note: scoreSyncNote };
     case 'offline':
-      return { id, label, tone: 'waiting', value: text.loadingSurface, hint: syncText.offline, note: scoreSync };
+      return { id, label, tone: 'waiting', value: text.loadingSurface, hint: syncText.offline, note: `offline ${scoreSyncNote}` };
     default: {
       const hint = { ended: syncText.ended, user: syncText.otherUser, file: text.syncWaitsForFile, 'file-write': syncText.fileUnsaved }[scoreSync];
       return { id, label, tone: 'warn', value: text.paused, hint, note: scoreSync };

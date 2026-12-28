@@ -50,7 +50,7 @@ Moves go through the same collection methods as the picker, so Steam still persi
 
 ## Export game list
 
-`frontend/export.ts` builds a CSV for an AI to read: one row per game in the Library, in the order of the Status menu, then by name. Hidden games, games blocked by Family View and, while **Hide adult games** is on, adult games (and private games, if included) stay out. Programs, demos, and non-Steam shortcuts are included only when they have a status or a score. A game in more than one status lists them all, joined with `+`.
+`frontend/export.ts` builds a CSV for an AI to read: one row per game in the Library, in the order of the Status menu, then by name. Hidden games, games blocked by Family View and, while **Hide private games** is on, adult and private games stay out. Programs, demos, and non-Steam shortcuts are included only when they have a status or a score. A game in more than one status lists them all, joined with `+`.
 
 | Column | Source |
 | --- | --- |
@@ -90,22 +90,28 @@ The score chip sits beside the status chip in the Play bar (`frontend/score-pick
 
 The sidebar badge tooltip adds the score to the status name.
 
-## Score sync with Save State
+## Sync with Save State
 
-**Sync scores with Save State** keeps scores the same here and on savestate.gg. It is off until someone connects. [ADR 013](../../docs/adr/013-steam-plugin-account.md) has the reasons and the site's side.
+**Sync with Save State** keeps scores and private games the same here and on savestate.gg. It is off until someone connects. [ADR 013](../../docs/adr/013-steam-plugin-account.md) has the reasons and the site's side.
 
 | Part | Does |
 | --- | --- |
 | `sync_*` in `backend/main.lua` | Every call to the site, and the connection's key |
 | `frontend/score-merge.ts` | Decides what changes on each side. No Steam, network or clock in it. |
 | `frontend/score-sync.ts` | Connecting, when to sync, retries, and the state the card and the diagnostics show |
+| `frontend/private-sync.ts` | Private and archived games, hiding and showing, and what the plugin put in Hidden, both ways |
+| `frontend/sync-calls.ts` | One call at a time, and what each kind of failure means |
 | `frontend/sync-settings.tsx` | The card in the settings |
 
-- **Connecting.** The backend asks the site for a code and keeps the secret that goes with it. The card shows the code and opens `savestate.gg/connect` in the person's browser. Once it is allowed there, the backend is handed a key once and stores it in `account.json`, beside `scores.json`. The key opens scores only, goes only to the address that made it, and never reaches the frontend or the log.
+- **Connecting.** The backend asks the site for a code and keeps the secret that goes with it. The card shows the code and opens `savestate.gg/connect` in the person's browser. Once it is allowed there, the backend is handed a key once and stores it in `account.json`, beside `scores.json`. The key opens scores and, if the person allowed it, which games are private or archived. It goes only to the address that made it, and never reaches the frontend or the log.
 - **The first sync waits for a yes.** The card shows how many scores would change on each side. Before anything does, the backend copies the scores to `scores-before-sync-<date>-<time>.json`.
 - **Merging.** Three scores per game: here, on Save State now, and on Save State at the last sync (the base). When one side changed, the other follows. When both did, Save State's stays. A score missing here counts as cleared only if someone cleared it here (`cleared`), so a lost file never clears Save State. Games that aren't in Save State keep their score on this PC.
 - **`sync.json`** has the base, the cleared scores, the Steam user who connected, and the library's version. The base never gets ahead of `scores.json`: if the scores can't be saved, the sync stops there.
 - **When.** Three seconds after a score changes, five seconds after Steam starts, and at most every five minutes while the Library or the settings are used. Without an answer it tries again after 1, 5, then every 15 minutes. If the library's version hasn't changed, the site answers with nothing but that version.
+- **Private games, both ways.** While games are hidden here, the ones the filter hides are sent to the site, which makes them private. The site hears each app of that list once. A game made public there comes back in `shown` and leaves the filter here, adult or not. Marking or unmarking a game as private in Steam is sent as a change (`onPrivateMarks`), never as a list, and the list Steam loads in the first minute is not a change. An app Save State has no game for, such as a demo, is kept there and told to the account's other PCs. A key without the permission, or with the one from before 0.4, syncs scores alone, and the card offers to allow it.
+- **Hiding and showing hold for the account.** The setting, the panic button, and the show shortcut all go through `chooseHide`. The choice is kept in `sync.json` until the site answers. A "show" names the last hiding this PC knew of, so a late one never undoes a newer "hide": the games hide again here and the card says to turn the setting off once more. While a Steam window is in view, the plugin asks the site at most once a minute, and follows what changed there. **Hide when Steam starts** stays on this PC (`hidden-by-start`): it is not sent, and puts nothing in Hidden.
+- **Hidden by hand is archived.** The plugin compares Steam's Hidden collection with what it held at the last look, and archives on the site the games that nobody's plugin put there. A game the filter hides counts only when it was hidden from this PC's **Hide** menu (`SetAppsAsHidden`). A game that is not in Save State waits. Games already in Hidden before connecting are counted in the first summary.
+- **Archived games** go to Steam's Hidden collection and stay there. See [Hide on other devices](#hide-on-other-devices).
 - **Paused** while another Steam user is signed in or the scores file can't be read. When the site no longer accepts the key, the backend deletes it and the card offers to connect again. Scores always stay.
 - The plugin's Lua handles one call at a time, so calls to the site go one by one and give up after 8 seconds. Steam itself doesn't wait for them.
 
@@ -119,13 +125,17 @@ Preferences live under `save-state-steam:` in the Steam browser profile. `fronte
 
 The optional adult filter uses Steam content descriptors and refreshes visibility in its Library UI. The filter leaves the stored memberships and Hidden collection intact, unless [Hide on other devices](#hide-on-other-devices) is on. Its visibility scope is limited to Library surfaces that use the intercepted Steam check.
 
-**Also hide private games** (preference `hide-private`, off by default) adds the games the user marked as private in Steam (**Manage → Mark as Private**) to the same filter. It covers 18+ games that Steam does not flag with an adult content descriptor. Steam keeps that list in `appStore.m_setPrivateApps`, an observable set that `UpdatePrivateApps` replaces when the account's list changes on any PC, and answers `appStore.BIsAppPrivate(appid)`. The filter reads that answer in the same `BIsAppBlocked` hook. It also hooks `UpdatePrivateApps` and refreshes the lists after Steam replaces the set, because the header totals are cached outside MobX and would otherwise show the old total. Turning the option off or unmarking a game invalidates every collection, as showing the games does: a collection whose games are all blocked never reads the Hidden collection, so swapping Hidden alone would leave it empty. Private games are hidden in the Library only: the Store, the wishlist, and the bell menu cannot read the account's private list, and a private game is one the user already owns. The panic button, the show shortcut, and **Hide when Steam starts** act on both groups, because they change the one `hide-adult` switch.
+The same switch covers the games the user marked as private in Steam (**Manage → Mark as Private**), including 18+ games that Steam does not flag with an adult content descriptor. Until 0.4 they had a setting of their own; someone who had it off sees a note once. Steam keeps that list in `appStore.m_setPrivateApps`, an observable set that `UpdatePrivateApps` replaces when the account's list changes on any PC, and answers `appStore.BIsAppPrivate(appid)`. The filter reads that answer in the same `BIsAppBlocked` hook. It also hooks `UpdatePrivateApps` and refreshes the lists after Steam replaces the set, because the header totals are cached outside MobX and would otherwise show the old total. Unmarking a game invalidates every collection, as showing the games does: a collection whose games are all blocked never reads the Hidden collection, so swapping Hidden alone would leave it empty. Private games are hidden in the Library only: the Store, the wishlist, and the bell menu cannot read the account's private list, and a private game is one the user already owns.
 
 ## Hide on other devices
 
+For what a person sees, and why, read [How hiding games works](hiding.md).
+
 **Hide on other devices** (preference `hide-in-steam`, off by default) also puts the filtered games in the account's Hidden collection, so they leave the Library on devices without the extension. `frontend/steam-hidden.ts` calls `AddApps` and `RemoveApps` on that collection, as Steam's own **Hide** menu does. Steam saves the collection and syncs it.
 
-The extension only undoes what it did. It writes the IDs of the games it adds to `steam-hidden-apps` on this PC, per Steam account, before adding them. If that write fails, nothing is added. A game the user had already hidden never enters the list, so showing the games leaves it hidden. A listed game that has left Hidden, for example from another device, is not added again until the next hide. The list does not sync: games added on one PC can only be removed by showing them on that PC, or by hand in Steam. Uninstalling the extension leaves them in Hidden, so the option must be turned off first. If Steam does not remove the games, the list stays, the settings card and diagnostics say so, and the next change or Steam start tries again.
+The extension only undoes what it did. It writes the IDs of the games it adds to `steam-hidden-apps` on this PC, per Steam account, before adding them. If that write fails, nothing is added. A game the user had already hidden never enters the list, so showing the games leaves it hidden. A listed game that has left Hidden, for example from another device, is not added again until the next hide. Games archived on Save State are kept apart, in `steam-archived-apps`. They go to Hidden once the sync is confirmed, whether or not this option or the filter is on, because Steam has no archive. Showing the games never removes them, and one taken out of Hidden is added again at the next change. Bringing a game back on Save State removes it from Hidden, also when it got archived by being hidden by hand, and hands it to the filter's list if the filter still hides it. Disconnecting changes nothing in Hidden.
+
+With a Save State account, both lists are kept there too (`POST /steam/hidden`), per Steam account, and any connected PC takes out what another added. Without one, the filter's list does not sync: games added on one PC can only be removed by showing them on that PC, or by hand in Steam. Uninstalling the extension leaves them in Hidden, so the option must be turned off first. If Steam does not remove the games, the list stays, the settings card and diagnostics say so, and the next change or Steam start tries again.
 
 Steam stores a collection as one cloud entry, joins the changes made within two seconds into one upload, and backs off when the server refuses. The extension adds these limits on top:
 
@@ -142,7 +152,7 @@ The desktop bell menu filters wishlist sale notifications before Steam builds th
 
 ## Store
 
-`webkit/index.ts` runs in every page Steam opens and acts on Store pages (`store.steampowered.com`). It cannot read the Library preferences, so `frontend/adult-filter.ts` copies **Hide adult games** to Millennium's plugin configuration (`hideAdult`) at startup and on every change. The page reads that key, subscribes to it, and checks it every few seconds while visible. The way back is the [show shortcut](#show-shortcut): pressed on a Store page, it writes `false` to the same key, and the Library applies it.
+`webkit/index.ts` runs in every page Steam opens and acts on Store pages (`store.steampowered.com`). It cannot read the Library preferences, so `frontend/adult-filter.ts` copies **Hide private games** to Millennium's plugin configuration (`hideAdult`) at startup and on every change. The page reads that key, subscribes to it, and checks it every few seconds while visible. The way back is the [show shortcut](#show-shortcut): pressed on a Store page, it writes `false` to the same key, and the Library applies it.
 
 A mutation observer finds games on the page before they paint, in three forms. The older Store markup (search results, the home page tabs, DLC rows, bundles, the wishlist) puts the app IDs in `data-ds-appid`; bundles list several. The React showcases only link to `/app/<id>`. A few surfaces, such as the tab preview and animated strips, only show the game's art or trailer, whose URL carries the app ID (`/steam/apps/<id>/`, `/store_trailers/<id>/`). Trailer thumbnails also live under `/steam/apps/`, but with the movie ID (`/steam/apps/<movie>/movie…`), so those URLs are ignored.
 
