@@ -1,5 +1,7 @@
 # Save State for Steam
 
+> **This project is now [Low Profile](https://github.com/ldallacqua/low-profile).** This repository is archived and gets no more updates. To move over, remove this extension and install [Low Profile](https://github.com/ldallacqua/low-profile#install) on each PC. Your hiding settings are kept.
+
 **Hide adult and private games from your Steam Library, on every device.**
 
 Save State for Steam is a Millennium extension from the Save State project. One click sends your adult games, and the ones you marked private, to your Steam account's **Hidden** collection. One shortcut brings them back.
