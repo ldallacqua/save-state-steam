@@ -1,86 +1,64 @@
-# Como esconder jogos funciona
+# Como funciona esconder os jogos
 
 [English](hiding.md)
 
-Vale para quem conectou uma conta do Save State. Sem conta, veja [Sem o Save State](#sem-o-save-state).
+**Esconder** manda todos os jogos adultos, e todos os que você marcou como privados na Steam, para a coleção **Ocultos** da sua conta. **Mostrar** tira todos de lá, menos os da sua coleção **Ignored**.
 
-## Em uma olhada
-
-**Privado é "não quero que vejam". Arquivado é "não quero mais isto na minha biblioteca".**
-
-| | Privado ou adulto | Arquivado |
+| O jogo é | Esconder | Mostrar |
 | --- | --- | --- |
-| Some da Biblioteca | Só enquanto você esconde | Sempre |
-| Botão de pânico e Ctrl+Shift+A | Escondem e mostram | Não mudam nada |
-| Fica em **Ocultos** na Steam | Só enquanto você esconde, e só com **Esconder em outros aparelhos** ligado | Sempre |
-| Como volta | Mostrando os jogos | Tirando do arquivo no Save State |
+| Adulto, pelas marcas da própria Steam | Vai para Ocultos | Volta |
+| Privado (**Gerenciar → Marcar como privado** na Steam) | Vai para Ocultos | Volta |
+| Adulto ou privado, **e está em Ignored** | Vai para Ocultos | **Fica em Ocultos** |
+| Qualquer outro | Nada acontece | Nada acontece |
 
-Um jogo que é as duas coisas segue a regra do arquivado: fica sempre em Ocultos.
+## Esconder e mostrar
 
-## Por que este jogo está em Ocultos?
+- **Esconder:** o botão de pânico (o olho riscado no topo da Biblioteca), ou **Esconder jogos privados** nas configurações da extensão.
+- **Mostrar:** **Ctrl+Shift+A** na Biblioteca ou na Loja, ou desligue a opção.
 
-Pare no primeiro "sim".
+Neste PC os jogos somem na hora, antes de a Steam atualizar Ocultos. Os adultos também saem da Loja, da lista de desejos e dos avisos de promoção no sino, nos PCs com a extensão. Os privados que você já tem, não.
 
-| | O jogo… | Então | Sai de lá quando você… |
-| --- | --- | --- | --- |
-| 1 | está arquivado no Save State? | É por isso | o tira do arquivo no Save State |
-| 2 | é adulto ou privado, os jogos estão escondidos agora e **Esconder em outros aparelhos** está ligado? | O plugin colocou | mostra os jogos |
-| 3 | não é nenhum dos dois? | Você ocultou à mão | o tira de Ocultos na Steam |
+## Jogos que nunca voltam sozinhos
 
-## O que você faz e o que acontece
+A Steam não guarda por que um jogo está em Ocultos. Se você ocultou à mão uma demo adulta porque já terminou com ela, a extensão não sabe diferenciá-la de um jogo que ela mesma pôs lá, e Mostrar a traria de volta.
 
-O que acontece de um lado acontece do outro.
+Por isso a escolha fica anotada por você, num lugar que a Steam já salva:
 
-| Você faz isto | Na Steam | No Save State |
-| --- | --- | --- |
-| Aperta o botão de pânico, ou liga **Esconder jogos privados** em qualquer lado | Os privados e adultos somem | Somem também, em todo lugar em que você entrou |
-| Aperta Ctrl+Shift+A, ou desliga a opção em qualquer lado | Voltam. Os arquivados, não | Voltam também |
-| Marca um jogo como privado na Steam | Some enquanto você esconde | Fica privado: os outros deixam de vê-lo |
-| Desmarca esse jogo na Steam | Volta, se não for adulto | Fica público, se foi a Steam que o tornou privado |
-| Torna um jogo privado no Save State | Some enquanto você esconde | Fica privado, e só o Save State o torna público |
-| Torna um jogo público no Save State | Deixa de ser escondido | Fica público |
-| Arquiva um jogo no Save State | Vai para Ocultos | Fica arquivado |
-| Tira um jogo do arquivo no Save State | Sai de Ocultos | Volta para a biblioteca |
-| Usa **Ocultar este jogo** na Steam | Vai para Ocultos | Fica arquivado |
-| Tira de Ocultos, na Steam, um jogo arquivado | Volta para Ocultos sozinho | Continua arquivado |
+1. Na Steam, crie uma coleção chamada **Ignored**. Maiúsculas não importam.
+2. Coloque nela os jogos que devem ficar em Ocultos.
 
-O plugin olha o que mudou no Save State no máximo uma vez por minuto, com a Steam à vista. **Sincronizar agora** faz na hora. Mostrar pela Steam aparece no site na próxima visita.
+A extensão nunca tira esses jogos de lá. Para ter um de volta, abra **Exibir → Jogos ocultos** na Steam e tire-o de Ocultos você mesmo. Se ele for adulto ou privado, tire também de Ignored, senão o próximo Esconder o mantém lá de novo.
 
-## Casos que confundem
+Estar em Ignored não esconde o jogo. Um jogo comum em Ignored só vai para Ocultos se você o ocultar.
 
-- **Um jogo adulto que você esconde fica privado no Save State.** Esconder é dizer que não quer que vejam, e isso inclui quem visita a sua página.
-- **Um adulto pode ficar à vista.** Se esconder o deixou privado e você o tornou público no Save State, ele deixa de ser escondido na Steam também.
-- **Uma demo, ou um jogo que não está no Save State, é escondido do mesmo jeito.** O plugin guarda a anotação e, se um dia você adicionar o jogo, ele já entra privado ou arquivado.
-- **Um adulto ou privado que você oculta à mão antes de conectar não é arquivado.** Ele fica privado, porque o motivo mais provável é esse. Depois de conectar, usar **Ocultar este jogo** nesse PC arquiva qualquer jogo que esteja no Save State.
-- **Um PC sem internet não mostra o que você escondeu depois.** Se ele mandar "mostrar" atrasado, vale o "esconder" mais novo, e a opção avisa.
-- **Esconder ao abrir a Steam vale só naquele PC.** Não muda a conta nem coloca nada em Ocultos.
-- **Na Loja, só os adultos somem.** Os privados e os arquivados são assunto da sua biblioteca.
-- **Nenhuma tela diz que há jogos escondidos.** Só a opção, nas configurações, explica o que ela faz.
+## Dois PCs, ou um PC e um portátil
 
-## Por que fizemos assim
+Não há servidor nem nada para conectar. Ocultos, Ignored, as marcas de privado e as de adulto ficam na sua conta da Steam, então cada PC lê a mesma resposta.
 
-| Decisão | Motivo |
-| --- | --- |
-| Arquivado vai para Ocultos | A Steam não tem "arquivar". Ocultos é o único jeito de tirar um jogo da Biblioteca em todos os aparelhos. |
-| Só o Save State desarquiva | Se mostrar os jogos, ou um clique na Steam, os tirasse de Ocultos, os arquivados voltariam sem você pedir. |
-| Esconder e mostrar valem em todo lugar | Um estado por aparelho deixava a dúvida: "escondi onde?". Agora há uma resposta só. |
-| Entre um "mostrar" atrasado e um "esconder" novo, vale esconder | Mostrar por engano o que alguém escondeu é o pior erro possível aqui. |
-| A Steam só torna público o que ela tornou privado | O que você tornou privado no Save State foi uma escolha sua lá. |
-| Nada na tela conta que há jogos escondidos | Quem usa o seu PC não deve nem saber que existe algo para procurar. |
-| Tudo fica anotado na conta | É como sabemos o que trazer de volta. |
+- Esconda ou mostre num PC, e os outros com a extensão acompanham em instantes, ou na próxima vez que a Steam abrir neles.
+- Aparelhos sem a extensão só enxergam Ocultos. Os jogos saem da Biblioteca deles também, mas não da Loja.
+- Um PC reconhece a mudança quando mais da metade desses jogos entra ou sai de Ocultos. Mexer à mão em metade deles ou menos não muda os outros.
 
-## O que fica anotado
+Use a mesma versão em todos os PCs. A versão 0.4 tem uma lista própria e não conhece a coleção Ignored.
 
-| Anotação | Para quê |
-| --- | --- |
-| Se os jogos estão escondidos, e quando foram escondidos pela última vez | Um estado só para todos os lugares |
-| Se foi você ou a Steam que tornou cada jogo privado | Desmarcar na Steam só desfaz o que ela fez |
-| O que o plugin colocou em Ocultos, e se foi por ser privado ou arquivado | Mostrar os jogos tira os privados e deixa os arquivados. Qualquer PC conectado tira o que outro colocou |
+## Perguntas
 
-O que você ocultou à mão nunca entra na lista do que o plugin colocou por ser privado. Por isso, mostrar os jogos não mexe nele.
+**Um jogo adulto não foi para Ocultos.** A Steam não o marca como adulto. Marque-o como privado na Steam: botão direito, **Gerenciar → Marcar como privado**.
 
-## Sem o Save State
+**Desmarquei um jogo privado.** Ele sai de Ocultos sozinho enquanto os jogos estão escondidos, a menos que seja adulto ou esteja em Ignored.
 
-O botão de pânico, o atalho e as opções funcionam do mesmo jeito, só naquele PC. Não existe "arquivado": o que você oculta à mão na Steam continua oculto, e o plugin não mexe. Com **Esconder em outros aparelhos** ligado, só o PC que colocou um jogo em Ocultos o tira de lá.
+**Tirei um jogo de Ocultos à mão e ele voltou para lá.** Enquanto os jogos estão escondidos, todo adulto e todo privado fica em Ocultos. Mostre os jogos, ou desmarque esse.
 
-Como isso é feito no código: [Architecture](architecture.md#hide-on-other-devices).
+**"Esconder ao abrir a Steam" vale nos outros aparelhos?** Vale. Ela esconde sempre que a Steam abre naquele PC, mesmo que outro tenha mostrado os jogos.
+
+**Quero desinstalar a extensão.** Mostre os jogos antes. Senão eles ficam em Ocultos, e você os tira pela Steam.
+
+**E os jogos de fora da Steam?** Normalmente não entram. A extensão só cobre o que a Steam marca como adulto ou privado.
+
+## Por que é assim
+
+- **Ocultos é a única coisa que chega a todos os aparelhos.** Um filtro da extensão para no PC em que ela roda.
+- **Sem servidor.** Tudo o que é preciso já está na conta da Steam. Uma versão anterior sincronizava com o Save State, e dois serviços com ideias diferentes de privado, arquivado e oculto pediam regras demais.
+- **Ignored em vez de uma lista nossa.** Uma lista num PC falta no outro e pode se perder. Uma coleção sincroniza, e você a vê e edita na Steam.
+
+Para o código, leia [Architecture](architecture.md#hidden-collection) (em inglês).

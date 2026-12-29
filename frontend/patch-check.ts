@@ -12,22 +12,15 @@
 // PATCH_MARKERS precisa acompanhar os patches de backend/main.lua: o teste do harness confere que
 // cada patch tem exatamente um marcador e que o marcador está no texto que ele insere.
 
-/** Partes do diagnóstico que dependem de patch. rowArt depende de quatro. */
-export type PatchedPart = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'rowArt' | 'coverSize' | 'panicButton' | 'notifications';
+/** Partes do diagnóstico que dependem de patch. */
+export type PatchedPart = 'panicButton' | 'notifications';
 
 export const PATCH_MARKERS: readonly { patch: number; parts: readonly PatchedPart[]; marker: string }[] = [
-  { patch: 1, parts: ['rowBadge', 'rowArt'], marker: 'SaveStateHooks?.RowBadge' },
-  { patch: 2, parts: ['statusPicker'], marker: 'SaveStateHooks?.StatusPicker' },
-  { patch: 3, parts: ['contextMenu'], marker: 'SaveStateHooks?.ContextMenuItems' },
-  { patch: 4, parts: ['rowArt'], marker: 'SaveStateHooks?.rowArtClass' },
-  { patch: 5, parts: ['rowArt'], marker: 'SaveStateHooks?.gameRowHeight' },
-  { patch: 6, parts: ['coverSize'], marker: 'SaveStateHooks?.CoverSizePicker' },
-  { patch: 7, parts: ['panicButton'], marker: 'SaveStateHooks?.PanicButton' },
-  { patch: 8, parts: ['rowArt'], marker: 'SaveStateHooks?.gameRowsChanged' },
-  { patch: 9, parts: ['notifications'], marker: 'SaveStateHooks?.NotificationMenu' },
+  { patch: 1, parts: ['panicButton'], marker: 'SaveStateHooks?.PanicButton' },
+  { patch: 2, parts: ['notifications'], marker: 'SaveStateHooks?.NotificationMenu' },
 ];
 
-// Trechos da Steam que existem com ou sem os patches (vêm dos finds). Sem nenhum deles, o que lemos
+// Trechos da Steam que existem com ou sem os patches. Sem nenhum deles, o que lemos
 // não é o código da biblioteca, e não dá para afirmar que os patches faltam.
 const STEAM_LANDMARKS = ['AppButtonsContainer', 'RowHeightMeasure', 'CollectionsButton', 'onVisibleCallback'];
 

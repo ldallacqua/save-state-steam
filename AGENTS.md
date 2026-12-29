@@ -15,28 +15,26 @@ These instructions apply to contributors using any editor, coding assistant, or 
 | Area | Entry points |
 | --- | --- |
 | Native Steam hooks | `backend/main.lua`, `frontend/index.tsx` |
-| Status membership, synchronization, and cache | `frontend/collections.ts` |
+| Reading collections, and the Ignored collection | `frontend/collections.ts` |
 | Browser preferences and legacy migration | `frontend/preferences.ts` |
-| Picker, badges, and right-click menu | `frontend/components.tsx`, `frontend/context-menu.tsx`, `frontend/save-state-steam.css` |
-| Adult filtering, the panic button, the show shortcut and the settings panel | `frontend/adult-filter.ts`, `frontend/panic-button.tsx`, `frontend/adult-hotkey.ts`, `frontend/settings.tsx`, `shared/adult-content.ts` |
-| Hide on other devices, and games archived on Save State (the account's Hidden collection) | `frontend/steam-hidden.ts` |
+| Shared styles and error boundary | `frontend/components.tsx`, `frontend/save-state-steam.css` |
+| The filter, the panic button, the show shortcut and the settings panel | `frontend/adult-filter.ts`, `frontend/panic-button.tsx`, `frontend/adult-hotkey.ts`, `frontend/settings.tsx`, `shared/adult-content.ts` |
+| The account's Hidden collection, and following another PC | `frontend/steam-hidden.ts` |
 | Store pages (the adult filter in the Store and the wishlist) | `webkit/index.ts` |
 | Integration diagnostics and the bug report | `frontend/diagnostics.ts`, `frontend/patch-check.ts` (whether the patches reached Steam) |
-| Game list CSV export | `frontend/export.ts`, `save_games_csv` in `backend/main.lua` |
-| Game scores: chip, popover and scores file | `frontend/score-picker.tsx`, `frontend/scores.ts`, `load_scores` and `save_scores` in `backend/main.lua` |
-| Sync with Save State: the card, when to sync, merging scores, private and archived games, calls to the site | `frontend/sync-settings.tsx`, `frontend/score-sync.ts`, `frontend/score-merge.ts`, `frontend/private-sync.ts`, `frontend/sync-calls.ts`, `sync_*` in `backend/main.lua` |
-| Automatic moves: to PLAYING on launch, and the pause to ON HOLD | `frontend/auto-hold.ts` |
 | Reproduction and behavior checks | `test/harness-runtime.js`, `test/fixtures/library.js`, `test/webkit-runtime.js` |
 
 ## Integration invariants
 
 - Read collection getters through the readiness check. The store object can exist before the data that its getters dereference.
-- Keep Steam responsible for collection writes and cloud synchronization. Use the existing collection methods and keep common collections independent of status changes.
-- Preserve the native menu fallback, individual error boundaries, and idempotent method hooks. Recheck the installed client with `npm run check-patches -- "<Steam folder>"` when changing the Lua patches, and update `PATCH_MARKERS` in `frontend/patch-check.ts` with them.
+- Keep Steam responsible for collection writes and cloud synchronization. Write only to the Hidden collection, through its own methods. Never write to Ignored or any other collection.
+- Never take a game that is in Ignored out of Hidden. If Ignored can't be read, take nothing out.
+- Keep the extension free of servers and accounts. Two PCs must reach the same result from what Steam syncs.
+- Nothing in the Library or the Store may say or hint that games are hidden. Only the settings and the docs explain it.
+- Preserve the native bell menu fallback, individual error boundaries, and idempotent method hooks. Recheck the installed client with `npm run check-patches -- "<Steam folder>"` when changing the Lua patches, and update `PATCH_MARKERS` in `frontend/patch-check.ts` with them.
 - Report each new integration point to `frontend/diagnostics.ts` so the settings panel can show it. Keep game and collection names out of the copied report.
-- Keep the collection index and its invalidation together. A sync can replace members without changing the count. Add a focused regression case to the fixture suite when changing that behavior.
+- A sync can replace a collection's members without changing the count. Add a focused case to the fixture suite when changing how the extension follows Hidden.
 - Keep `millennium.toml` as the source for the package ID. The old storage prefix remains only for migration and its tests. Preserve current preferences when migrating.
-- The Save State key stays in the Lua backend. Never return it to the frontend, log it, or send it anywhere but the site that made it.
 - Edit the CSS source and regenerate it through the scripts. Keep Steam files, live-library exports, browser profiles, bundles, and screenshots captured from personal accounts out of Git.
 
 ## Reporting verification

@@ -2,7 +2,7 @@
 //
 // Os patches do backend só rodam quando a Steam desenha a parte da UI onde eles ficam. Por isso
 // os componentes avisam aqui quando são chamados ("visto") e quando caem num caminho alternativo.
-// Os ganchos de métodos (AddApps, BIsAppBlocked, teclado) já guardam o próprio estado.
+// Os ganchos de métodos (BIsAppBlocked, UpdatePrivateApps) já guardam o próprio estado.
 // O filtro da loja roda nas páginas da loja e conta como foi pela configuração do plugin. O backend
 // conta pela mesma configuração quando esconde os jogos ao abrir a Steam.
 import { pluginConfig, subscribePluginConfig } from 'millennium';
@@ -16,22 +16,18 @@ import {
   isHidingAdult,
   isHidingOnStart,
 } from './adult-filter';
-import { getAutoHoldState, getAutoPlayState } from './auto-hold';
 import { PLUGIN_VERSION } from './build-info.generated';
-import { getExclusiveHookState, getStatusDefs, isExclusiveEnforced, readUserCollections } from './collections';
+import { readIgnored } from './collections';
 import { strings } from './localization';
 import { getPatchScan, missingPatchesFor, subscribePatchScan } from './patch-check';
-import { readPreference } from './preferences';
-import { getSteamHiddenInfo, hasHandHook, isHidingInSteam } from './steam-hidden';
-import { hasSteamKeyboardPause } from './steam-keyboard';
+import { getHiddenState } from './steam-hidden';
 
-const { common, diagnostics: text, labels, sync: syncText } = strings;
+const { common, diagnostics: text, labels } = strings;
 
 // ---------- partes da UI inseridas pelos patches ----------
-export type Surface = 'rowBadge' | 'statusPicker' | 'contextMenu' | 'coverSize' | 'panicButton' | 'hotkey' | 'notifications';
-/** no-portal: menu do seletor sem portal · menu-parts: peças do menu da Steam não encontradas ·
- *  no-setting: a Steam não tem library_display_size · render-error: Boundary pegou um erro */
-export type SurfaceIssue = 'no-portal' | 'menu-parts' | 'no-setting' | 'render-error' | 'notification-lookup';
+export type Surface = 'panicButton' | 'hotkey' | 'notifications';
+/** notification-lookup: a Steam não disse o conteúdo de uma promoção · render-error: Boundary pegou um erro */
+export type SurfaceIssue = 'render-error' | 'notification-lookup';
 
 interface SurfaceState {
   seen: boolean;
@@ -39,19 +35,10 @@ interface SurfaceState {
   error?: string;
 }
 const surfaces: Record<Surface, SurfaceState> = {
-  rowBadge: { seen: false, issue: null },
-  statusPicker: { seen: false, issue: null },
-  contextMenu: { seen: false, issue: null },
-  coverSize: { seen: false, issue: null },
   panicButton: { seen: false, issue: null },
   hotkey: { seen: false, issue: null },
   notifications: { seen: false, issue: null },
 };
-
-// Imagens na lista: quatro patches precisam funcionar juntos. list = altura das linhas (patch 5),
-// rows = aviso de linhas mudadas (patch 8), row = a linha pede a imagem (patch 1), art = o ícone vira imagem (patch 4).
-export type RowArtPart = 'list' | 'rows' | 'row' | 'art';
-const rowArtSeen: Record<RowArtPart, boolean> = { list: false, rows: false, row: false, art: false };
 
 const listeners = new Set<() => void>();
 let version = 0;
@@ -86,13 +73,6 @@ export function markSeen(surface: Surface, issue: SurfaceIssue | null = null) {
   if (s.seen && s.issue === issue) return;
   s.seen = true;
   s.issue = issue;
-  changed();
-}
-
-/** Chamado a cada linha da lista de jogos: só a primeira vez de cada parte conta. */
-export function markRowArt(part: RowArtPart) {
-  if (rowArtSeen[part]) return;
-  rowArtSeen[part] = true;
   changed();
 }
 
@@ -134,16 +114,6 @@ export interface Check {
 }
 
 const SURFACE_ISSUES: Record<Surface, Partial<Record<SurfaceIssue, Pick<Check, 'tone' | 'value' | 'hint'>>>> = {
-  rowBadge: {},
-  statusPicker: {
-    'no-portal': { tone: 'warn', value: text.partial, hint: text.pickerClipped },
-  },
-  contextMenu: {
-    'menu-parts': { tone: 'error', value: text.unavailable, hint: text.menuFallback },
-  },
-  coverSize: {
-    'no-setting': { tone: 'error', value: text.unavailable, hint: text.coverSizeUnavailable },
-  },
   panicButton: {},
   hotkey: {},
   notifications: {
@@ -173,23 +143,6 @@ function surfaceCheck(id: Surface): Check {
   return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
 }
 
-function rowArtCheck(): Check {
-  const id = 'rowArt';
-  const label = labels.rowArt;
-  const mode = readPreference<unknown>('row-art', 'icon');
-  if (mode !== 'banner' && mode !== 'cover') return { id, label, tone: 'off', value: common.off };
-  const missing = missingPatchesFor('rowArt');
-  if (missing.length) return { id, label, tone: 'error', value: text.notApplied, note: `patch ${missing.join(',')}` };
-  const { list, rows, row, art } = rowArtSeen;
-  if (!list && !row) return { id, label, tone: 'waiting', value: text.loadingSurface, note: text.notSeen };
-  // Sem a altura, a linha não pede a imagem: a lista fica como a Steam desenha.
-  if (!list) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowHeightUnavailable, note: 'row-height' };
-  // Sem o aviso, as alturas ficariam velhas ao abrir ou fechar uma coleção: a lista fica com os ícones.
-  if (!rows) return { id, label, tone: 'error', value: text.unavailable, hint: text.rowSyncUnavailable, note: 'row-sync' };
-  if (!row || !art) return { id, label, tone: 'warn', value: text.partial, hint: text.rowArtPartial, note: row ? 'row-art' : 'row' };
-  return { id, label, tone: 'ok', value: text.active, note: mode };
-}
-
 // ---------- patches no código da Steam ----------
 // Todos ausentes: o Millennium serviu o arquivo original (patch inválido, ou a Steam abriu sem eles).
 // Alguns ausentes: a Steam mudou e esses patches não encaixam mais.
@@ -209,88 +162,11 @@ function patchesCheck(): Check {
   };
 }
 
-function collectionsCheck(): Check {
-  const label = labels.collections;
-  if (!readUserCollections()) return { id: 'collections', label, tone: 'waiting', value: text.loading };
-  const n = getStatusDefs().length;
-  if (n === 0) {
-    return {
-      id: 'collections', label, tone: 'warn', value: text.noStatuses,
-      hint: text.enableStatus,
-    };
-  }
-  return { id: 'collections', label, tone: 'ok', value: text.collectionsLoaded, note: text.collectionsCount(n) };
-}
-
-function exclusiveCheck(): Check {
-  const label = labels.exclusive;
-  const { state, locked } = getExclusiveHookState();
-  if (state === 'pending') return { id: 'exclusive', label, tone: 'waiting', value: text.loading };
-  if (state === 'failed') {
-    return {
-      id: 'exclusive', label, tone: 'error', value: text.unavailable,
-      hint: text.dragUnavailable,
-    };
-  }
-  if (!isExclusiveEnforced()) return { id: 'exclusive', label, tone: 'off', value: common.off };
-  if (locked.length) {
-    return {
-      id: 'exclusive', label, tone: 'warn', value: text.partial,
-      hint: text.dragLocked(locked),
-      note: text.lockedCount(locked.length),
-    };
-  }
-  return { id: 'exclusive', label, tone: 'ok', value: text.active };
-}
-
-function autoPlayCheck(): Check {
-  const id = 'autoPlay';
-  const label = labels.autoPlay;
-  const { state, moved, error } = getAutoPlayState();
-  // Sem nomes de coleção: o relatório não leva nada que identifique a biblioteca.
-  const note = state === 'off' ? undefined : text.sessionMoves(moved);
-  switch (state) {
-    case 'off':
-      return { id, label, tone: 'off', value: common.off };
-    case 'waiting':
-      return { id, label, tone: 'waiting', value: text.loading, note };
-    case 'missing':
-      return { id, label, tone: 'warn', value: text.missingCollection, hint: text.requirePlaying, note };
-    case 'no-data':
-      return { id, label, tone: 'warn', value: text.noData, hint: text.noLaunchDates, note };
-    case 'failed':
-      return { id, label, tone: 'error', value: text.failed, hint: text.checkFailed, note: error };
-    default:
-      return { id, label, tone: 'ok', value: text.active, note };
-  }
-}
-
-function autoHoldCheck(): Check {
-  const id = 'autoHold';
-  const label = labels.autoHold;
-  const { state, days, moved, error } = getAutoHoldState();
-  const note = days ? text.sessionPauses(common.days(days), moved) : undefined;
-  switch (state) {
-    case 'off':
-      return { id, label, tone: 'off', value: common.off };
-    case 'waiting':
-      return { id, label, tone: 'waiting', value: text.loading, note };
-    case 'missing':
-      return { id, label, tone: 'warn', value: text.missingCollections, hint: text.requirePlayingAndHold, note };
-    case 'no-data':
-      return { id, label, tone: 'warn', value: text.noData, hint: text.noLaunchDates, note };
-    case 'failed':
-      return { id, label, tone: 'error', value: text.failed, hint: text.checkFailed, note: error };
-    default:
-      return { id, label, tone: 'ok', value: text.active, note };
-  }
-}
-
 function adultCheck(): Check {
   const label = labels.adult;
   const state = getAdultFilterState();
   if (state === 'pending') return { id: 'adult', label, tone: 'waiting', value: text.loading };
-  if (state === 'failed') return { id: 'adult', label, tone: 'error', value: text.unavailable, hint: text.adultUnavailable };
+  if (state === 'failed') return { id: 'adult', label, tone: 'warn', value: text.partial, hint: text.adultUnavailable };
   return isHidingAdult() ? { id: 'adult', label, tone: 'ok', value: text.active } : { id: 'adult', label, tone: 'off', value: common.off };
 }
 
@@ -302,7 +178,6 @@ function privateCheck(): Check {
   if (!isHidingAdult()) return { id, label, tone: 'off', value: common.off };
   const state = getAdultFilterState();
   if (state === 'pending') return { id, label, tone: 'waiting', value: text.loading };
-  if (state === 'failed') return { id, label, tone: 'error', value: text.unavailable, hint: text.adultUnavailable };
   if (!canReadPrivate()) return { id, label, tone: 'error', value: text.unavailable, hint: text.privateUnavailable, note: 'no-private-set' };
   const note = `private=${getPrivateGames().length}`;
   if (getPrivateHookState() === 'failed') {
@@ -311,17 +186,24 @@ function privateCheck(): Check {
   return { id, label, tone: 'ok', value: text.active, note };
 }
 
-// Esconder em outros aparelhos: a coleção Ocultos da conta. A nota leva só quantos jogos, nunca quais.
-function hideInSteamCheck(): Check {
-  const id = 'hideInSteam';
-  const label = labels.hideInSteam;
-  const { state, count } = getSteamHiddenInfo();
-  const note = `marked=${count}${hasHandHook() ? '' : ' no-hide-hook'}`;
-  if (state === 'stuck') return { id, label, tone: 'error', value: text.failed, hint: text.hideInSteamStuck, note };
-  if (!isHidingInSteam()) return { id, label, tone: 'off', value: common.off };
-  if (state === 'failed') return { id, label, tone: 'error', value: text.failed, hint: text.hideInSteamFailed, note };
-  if (state === 'waiting') return { id, label, tone: 'waiting', value: text.loadingSurface, hint: text.hideInSteamWaiting, note };
-  return { id, label, tone: 'ok', value: text.active, note };
+// A coleção Ocultos da conta. Nada aqui leva nomes de jogos.
+function hiddenCheck(): Check {
+  const id = 'hidden';
+  const label = labels.hidden;
+  const state = getHiddenState();
+  if (state === 'stuck') return { id, label, tone: 'error', value: text.failed, hint: text.hiddenStuck, note: state };
+  if (!isHidingAdult()) return { id, label, tone: 'off', value: common.off };
+  if (state === 'failed') return { id, label, tone: 'error', value: text.failed, hint: text.hiddenFailed, note: state };
+  if (state === 'waiting') return { id, label, tone: 'waiting', value: text.loadingSurface, hint: text.hiddenWaiting };
+  return { id, label, tone: 'ok', value: text.active };
+}
+
+function ignoredCheck(): Check {
+  const id = 'ignored';
+  const label = labels.ignored;
+  const ignored = readIgnored();
+  if (ignored === undefined) return { id, label, tone: 'waiting', value: text.loading };
+  return ignored ? { id, label, tone: 'ok', value: common.gameCount(ignored.size) } : { id, label, tone: 'off', value: text.ignoredNone };
 }
 
 // ---------- Esconder ao abrir a Steam (backend) ----------
@@ -383,93 +265,6 @@ function storeCheck(): Check {
   return { id, label, tone: 'ok', value: text.active, note: `games=${store.games}` };
 }
 
-// ---------- exportar a lista de jogos (backend) ----------
-// Só conta depois de o usuário exportar. A nota leva um código, nunca o caminho do arquivo:
-// ele traz o nome de usuário do PC.
-export type ExportFailure = 'backend-error' | 'not-saved';
-let exportState: { used: boolean; failure: ExportFailure | null } = { used: false, failure: null };
-
-/** Chamado a cada exportação. null = o backend gravou o arquivo. */
-export function reportExport(failure: ExportFailure | null) {
-  exportState = { used: true, failure };
-  changed();
-}
-
-function exportCheck(): Check {
-  const id = 'export';
-  const label = labels.export;
-  if (!exportState.used) return { id, label, tone: 'off', value: text.exportNotUsed };
-  if (exportState.failure) return { id, label, tone: 'error', value: text.failed, hint: text.exportFailed, note: exportState.failure };
-  return { id, label, tone: 'ok', value: text.active };
-}
-
-// ---------- notas dos jogos (arquivo do backend) ----------
-// backend-error: o Lua falhou · not-saved: o Lua não gravou · corrupt: o arquivo não é JSON de notas ·
-// newer: arquivo de uma versão mais nova do plugin. A nota do relatório leva só a quantidade.
-export type ScoresFailure = 'backend-error' | 'not-saved' | 'corrupt' | 'newer';
-let scoresState: { state: 'loading' | 'ready' | 'failed'; failure: ScoresFailure | null; count: number } = {
-  state: 'loading', failure: null, count: 0,
-};
-
-/** Chamado por scores.ts ao carregar e a cada gravação. failure com state ready = a gravação falhou. */
-export function reportScores(state: 'loading' | 'ready' | 'failed', failure: ScoresFailure | null, count: number) {
-  scoresState = { state, failure, count };
-  changed();
-}
-
-function scoresCheck(): Check {
-  const id = 'scores';
-  const label = labels.scores;
-  const { state, failure, count } = scoresState;
-  if (state === 'loading') return { id, label, tone: 'waiting', value: text.loading };
-  if (state === 'failed') {
-    return { id, label, tone: 'error', value: text.failed, hint: failure === 'newer' ? text.scoresNewer : text.scoresUnreadable, note: failure ?? undefined };
-  }
-  if (failure) return { id, label, tone: 'error', value: text.failed, hint: text.scoresNotSaved, note: failure };
-  return { id, label, tone: 'ok', value: text.active, note: `scores=${count}` };
-}
-
-// ---------- notas no Save State ----------
-// offline e file-write passam sozinhos ou têm a própria linha; ended, user e file param a sincronização.
-// O relatório nunca leva o nome da conta, o do PC nem o código.
-export type ScoreSyncKind = 'loading' | 'off' | 'on' | 'offline' | 'ended' | 'user' | 'file' | 'file-write';
-let scoreSync: ScoreSyncKind = 'loading';
-let scoreSyncNote = '';
-
-/** Chamado por score-sync.ts a cada mudança. */
-export function reportScoreSync(next: ScoreSyncKind, privateGames: string, watched: boolean) {
-  const note = next === 'on' || next === 'offline' ? `private=${privateGames} window=${watched ? 'visible' : 'none'}` : '';
-  if (next === scoreSync && note === scoreSyncNote) return;
-  scoreSync = next;
-  scoreSyncNote = note;
-  changed();
-}
-
-function scoreSyncCheck(): Check {
-  const id = 'scoreSync';
-  const label = labels.scoreSync;
-  switch (scoreSync) {
-    case 'loading':
-      return { id, label, tone: 'waiting', value: text.loading };
-    case 'off':
-      return { id, label, tone: 'off', value: common.off };
-    case 'on':
-      return { id, label, tone: 'ok', value: text.active, note: scoreSyncNote };
-    case 'offline':
-      return { id, label, tone: 'waiting', value: text.loadingSurface, hint: syncText.offline, note: `offline ${scoreSyncNote}` };
-    default: {
-      const hint = { ended: syncText.ended, user: syncText.otherUser, file: text.syncWaitsForFile, 'file-write': syncText.fileUnsaved }[scoreSync];
-      return { id, label, tone: 'warn', value: text.paused, hint, note: scoreSync };
-    }
-  }
-}
-
-function keyboardCheck(): Check {
-  const label = labels.keyboard;
-  if (hasSteamKeyboardPause()) return { id: 'keyboard', label, tone: 'ok', value: text.active };
-  return { id: 'keyboard', label, tone: 'warn', value: text.partial, hint: text.keyboardPartial };
-}
-
 /** Nada aqui pode lançar erro: o painel de configurações depende disso. */
 export function getChecks(): Check[] {
   const safe = (id: keyof typeof labels, run: () => Check): Check => {
@@ -481,22 +276,14 @@ export function getChecks(): Check[] {
   };
   return [
     safe('patches', patchesCheck),
-    safe('collections', collectionsCheck),
-    ...(['rowBadge', 'statusPicker', 'contextMenu', 'coverSize', 'panicButton', 'hotkey'] as const).map((id) => safe(id, () => surfaceCheck(id))),
-    safe('rowArt', rowArtCheck),
-    safe('exclusive', exclusiveCheck),
-    safe('autoPlay', autoPlayCheck),
-    safe('autoHold', autoHoldCheck),
+    ...(['panicButton', 'hotkey'] as const).map((id) => safe(id, () => surfaceCheck(id))),
     safe('adult', adultCheck),
     safe('private', privateCheck),
+    safe('hidden', hiddenCheck),
+    safe('ignored', ignoredCheck),
     safe('notifications', () => surfaceCheck('notifications')),
     safe('store', storeCheck),
-    safe('hideInSteam', hideInSteamCheck),
     safe('hideOnStart', hideOnStartCheck),
-    safe('keyboard', keyboardCheck),
-    safe('scores', scoresCheck),
-    safe('scoreSync', scoreSyncCheck),
-    safe('export', exportCheck),
   ];
 }
 

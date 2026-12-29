@@ -1,33 +1,26 @@
-// Save State for Steam — ocultar também na Steam: enquanto o filtro esconde os jogos, eles ficam na
-// coleção Ocultos da conta, e somem também dos aparelhos sem o plugin.
+// Save State for Steam — a coleção Ocultos da conta, que esconde os jogos em todos os aparelhos.
 //
-// Quem salva e sincroniza é a Steam: são os mesmos AddApps/RemoveApps do menu Ocultar dela.
+// Esconder põe em Ocultos todos os jogos adultos e privados. Mostrar tira todos de lá, menos os da coleção
+// Ignored: esses só saem à mão. Não há servidor nem lista do que o plugin colocou. Tudo o que ele precisa
+// saber a Steam já guarda na conta, e por isso dois PCs chegam ao mesmo resultado.
 //
-// Só desfazemos o que fizemos. Os jogos marcados aqui ficam anotados neste PC, por conta da Steam, e
-// a anotação é gravada antes de marcar. Um jogo que o usuário já tinha ocultado nunca entra nela, e
-// um que saiu de Ocultos por fora (outro aparelho) não é marcado de novo até o próximo "esconder".
+// O botão acompanha Ocultos (follow): se outro PC esconder ou mostrar os jogos, este faz o mesmo, sem gravar.
+//   - à mostra aqui, e mais da metade dos jogos está em Ocultos: outro PC escondeu;
+//   - escondidos aqui, e mais da metade dos que este PC viu em Ocultos saiu de lá: outro PC mostrou.
+// Metade, e não um só, porque a pessoa também oculta e desoculta jogos à mão. "seen" é o que este PC viu lá:
+// serve para comparar e para soltar um jogo que deixou de ser privado. Perdê-lo não perde nenhum jogo.
 //
-// Com a conta do Save State, as anotações vão para ela (frontend/private-sync.ts), e qualquer PC
-// conectado tira de Ocultos o que outro colocou. A daqui é a cópia que vale sem resposta.
-//
-// Os arquivados no Save State ficam em Ocultos sempre: a Steam não tem outro jeito de tirar um jogo da
-// Biblioteca. Mostrar os jogos não mexe neles. Têm uma anotação à parte, voltam para Ocultos se alguém
-// os tirar de lá, e saem só quando deixam de estar arquivados no site.
-//
-// Poucas gravações na nuvem: cada mudança é uma chamada só, com todos os jogos. A Steam junta o que
-// muda em 2 s num envio e espera cada vez mais quando o servidor recusa. Por cima disso:
-//  - marcar respeita um intervalo mínimo, e só o estado final conta (ligar e desligar várias vezes
-//    não vira uma fila);
-//  - marcar espera a primeira sincronização da sessão, para não anotar como nosso um jogo que já
-//    estava oculto na nuvem, e espera a Steam se recuperar de uma falha;
-//  - desmarcar é na hora, senão o jogo continuaria sumido neste PC. Só acontece depois de marcar,
-//    então o intervalo limita os dois.
-import { notify } from './collections';
-import { findOwner, hookMethod } from './method-hook';
+// Quem salva e sincroniza é a Steam (os mesmos AddApps/RemoveApps do menu Ocultar dela). Poucas gravações:
+//  - cada mudança é uma chamada só, com todos os jogos, e pôr em Ocultos respeita um intervalo mínimo:
+//    ligar e desligar várias vezes não vira uma fila;
+//  - pôr espera a primeira sincronização da sessão, e a Steam se recuperar de uma falha;
+//  - tirar é na hora, senão o jogo continuaria sumido. Só acontece depois de pôr: o intervalo limita os dois.
+import { notify, readIgnored } from './collections';
 import { readPreference, writePreference } from './preferences';
 
-const MARK_GAP = 30_000;
-const CLOUD_RETRY = 30_000;
+const TICK = 1500;
+const ADD_GAP = 30_000;
+const RETRY_GAP = 5 * 60_000;
 /** Ao abrir, a lista de jogos, os privados e a nuvem ainda estão chegando. */
 const START_DELAY = 15_000;
 
@@ -39,23 +32,32 @@ interface HiddenCollection {
   AddApps(apps: App[]): void;
   RemoveApps(apps: App[]): void;
 }
-/** O que deve estar oculto. null: nada (os jogos estão à mostra) · undefined: ainda não dá para saber. */
-type Wanted = readonly App[] | null | undefined;
+/** O filtro (adult-filter.ts), visto daqui. */
+export interface Filter {
+  hiding(): boolean;
+  /** Os jogos adultos e privados desta Biblioteca. */
+  covered(): App[];
+  /** Quantos jogos a Steam diz que são privados. null: ela não diz. */
+  privateCount(): number | null;
+  /** Outro PC escondeu ou mostrou os jogos. */
+  follow(hiding: boolean): void;
+  /** Jogos saíram de Ocultos: as listas precisam ser recalculadas. */
+  refresh(): void;
+}
 
-let enabled = readPreference('hide-in-steam', false);
-let readWanted: () => Wanted = () => undefined;
-/** Os arquivados no Save State. null: não se sabe (sem conexão com a conta), e nada muda. */
-let savedArchived: ReadonlySet<number> | null = null;
-/** De quem é essa lista: os arquivados de um usuário da Steam não vão para Ocultos de outro. */
-let archivedOwner = '';
-/** O que não deu certo na última tentativa: colocar em Ocultos ou tirar de lá. */
+let filter: Filter | undefined;
+/** O que não deu certo na última tentativa: pôr em Ocultos ou tirar de lá. */
 let failed: 'add' | 'remove' | null = null;
-let step: 'add' | 'remove' = 'add';
-let notBefore = Date.now() + START_DELAY;
-let settledAt = notBefore;
-let timer: ReturnType<typeof setTimeout> | undefined;
-
-export const isHidingInSteam = () => enabled;
+let settledAt = Infinity;
+let notBefore = 0;
+/** O que follow viu na checagem anterior. Só vale visto duas vezes: a Steam pode estar trocando a coleção. */
+let suspected = false;
+/** Esconder é uma escolha nova: o que este PC viu antes em Ocultos não diz nada sobre ela. */
+let forget = false;
+/** Depois de um erro inesperado, espera antes de tentar de novo. */
+let pausedUntil = 0;
+/** O que a interface mostrava na última checagem. */
+let shown = '';
 
 function hiddenCollection(): HiddenCollection | null {
   try {
@@ -66,65 +68,8 @@ function hiddenCollection(): HiddenCollection | null {
   }
 }
 
-// ---------- anotação dos jogos marcados aqui ----------
-const account = (): string => String((window as any).App?.m_CurrentUser?.strSteamID ?? '');
-/** steam-hidden-apps: os que o filtro esconde · steam-archived-apps: os arquivados no Save State. */
-type Notes = 'steam-hidden-apps' | 'steam-archived-apps';
-const readNotes = (notes: Notes): number[] => readPreference<Record<string, number[]>>(notes, {})[account()] ?? [];
-
-function writeNotes(notes: Notes, ids: readonly number[]) {
-  const all = readPreference<Record<string, number[]>>(notes, {});
-  if (ids.length) all[account()] = [...ids];
-  else delete all[account()];
-  writePreference(notes, all);
-}
-const readMarked = () => readNotes('steam-hidden-apps');
-const writeMarked = (ids: number[]) => writeNotes('steam-hidden-apps', ids);
-const readKept = () => readNotes('steam-archived-apps');
-const writeKept = (ids: number[]) => writeNotes('steam-archived-apps', ids);
-
-const getArchived = () => (archivedOwner === account() ? savedArchived : null);
-
-/** Por que o plugin pôs o jogo em Ocultos: com os privados, ou por estar arquivado. */
-export type HiddenReason = 'private' | 'archived';
-export const getHiddenNotes = (): Map<number, HiddenReason> =>
-  new Map([
-    ...readMarked().map((id) => [id, 'private'] as const),
-    ...readKept().map((id) => [id, 'archived'] as const),
-  ]);
-
-/**
- * As anotações da conta, com o que mudou aqui depois de `sent`, o que este PC tinha mandado. Devolve os
- * jogos que saíram delas: outro PC os tirou de Ocultos, e a coleção daqui pode ainda não saber.
- */
-export function takeHiddenNotes(remote: ReadonlyMap<number, HiddenReason>, sent: ReadonlyMap<number, HiddenReason>): number[] {
-  const now = getHiddenNotes();
-  const next = new Map(remote);
-  for (const [id, reason] of now) if (sent.get(id) !== reason) next.set(id, reason);
-  for (const id of sent.keys()) if (!now.has(id)) next.delete(id);
-  const gone = [...now.keys()].filter((id) => !next.has(id));
-  if (!gone.length && next.size === now.size && [...next].every(([id, reason]) => now.get(id) === reason)) return gone;
-  const by = (reason: HiddenReason) => [...next].filter(([, why]) => why === reason).map(([id]) => id);
-  writeMarked(by('private'));
-  writeKept(by('archived'));
-  return gone;
-}
-
-/** Ocultados à mão que o Save State arquivou: quando ele os trouxer de volta, saem de Ocultos também. */
-export function adoptArchived(apps: readonly number[]) {
-  const notes = getHiddenNotes();
-  const fresh = apps.filter((id) => !notes.has(id));
-  if (fresh.length) writeKept([...readKept(), ...fresh]);
-}
-
-/** Tudo o que está em Ocultos. null: a Steam ainda não carregou, ou a nuvem ainda não chegou. */
-export function readHiddenApps(): Set<number> | null {
-  if (!cloudReady() || Date.now() < settledAt) return null;
-  const apps = hiddenCollection()?.apps as unknown as Iterable<number> | undefined;
-  return apps && typeof apps[Symbol.iterator] === 'function' ? new Set([...apps].map(Number)) : null;
-}
-
-const overview = (appid: number) => (window as any).appStore?.GetAppOverviewByAppID?.(appid);
+const overview = (appid: number): (App & { visible_in_game_list?: boolean }) | null | undefined =>
+  (window as any).appStore?.GetAppOverviewByAppID?.(appid);
 
 /** A nuvem da Steam já sincronizou nesta sessão e não está se recuperando de uma falha? */
 function cloudReady(): boolean {
@@ -133,244 +78,196 @@ function cloudReady(): boolean {
   return !!cloud.m_nLastSuccessfulSyncTime && !cloud.m_nRequestFailures;
 }
 
-/** O filtro deixou de esconder o jogo? Um que a Steam ainda não carregou (ou tirou da lista) fica como está. */
-function isShownAgain(appid: number, wanted: ReadonlySet<number>): boolean {
-  const ov = overview(appid);
-  return !!ov && ov.visible_in_game_list !== false && !wanted.has(appid);
+// ---------- listas deste PC, por conta da Steam ----------
+// steam-hidden-apps é da versão 0.4: o que ela pôs em Ocultos, inclusive jogos privados só no Save State.
+// O filtro de hoje não os conhece, então o primeiro "mostrar" os tira de lá e apaga a lista.
+type List = 'hidden-seen' | 'steam-hidden-apps';
+const account = (): string => String((window as any).App?.m_CurrentUser?.strSteamID ?? '');
+const readList = (list: List): number[] => readPreference<Record<string, number[]>>(list, {})[account()] ?? [];
+function writeList(list: List, ids: readonly number[]) {
+  const old = readList(list);
+  if (old.length === ids.length && old.every((id, i) => id === ids[i])) return;
+  const all = readPreference<Record<string, number[]>>(list, {});
+  if (ids.length) all[account()] = [...ids];
+  else delete all[account()];
+  writePreference(list, all);
 }
 
-/** Tira de Ocultos o que marcamos: tudo ou, com `wanted`, só o que o filtro deixou de esconder. */
-function unmark(wanted: ReadonlySet<number> | null): boolean {
-  step = 'remove';
-  const marked = readMarked();
-  const ids = wanted ? marked.filter((id) => isShownAgain(id, wanted)) : marked;
-  if (!ids.length) return false;
+/** Tira estes jogos de Ocultos, numa gravação só. Devolve se todos saíram. */
+function takeOut(ids: Iterable<number>, hidden: HiddenCollection): boolean {
+  const inside = [...new Set(ids)].filter((id) => hidden.apps.has(id));
+  if (!inside.length) return true;
+  hidden.RemoveApps(inside.map((appid) => overview(appid) ?? { appid }));
+  filter?.refresh();
+  return !inside.some((id) => hidden.apps.has(id));
+}
+
+function bringBack(f: Filter) {
+  // Se pôr em Ocultos tinha falhado, ligar de novo tenta outra vez, sem esperar.
+  const before = failed ? 0 : notBefore;
+  failed = 'remove';
+  notBefore = Date.now() + ADD_GAP;
   const hidden = hiddenCollection();
-  if (!hidden) {
-    failed = step; // a anotação fica: tenta de novo na próxima mudança
-    return false;
-  }
-  const removed = takeOut(ids, hidden);
-  writeMarked(marked.filter((id) => !ids.includes(id)));
-  return removed;
+  const ignored = readIgnored();
+  if (!hidden || ignored === undefined) return; // sem saber quem está em Ignored, nada sai
+  const ids = [...f.covered().map((app) => app.appid), ...readList('hidden-seen'), ...readList('steam-hidden-apps')];
+  notBefore = Date.now() + RETRY_GAP;
+  if (!takeOut(ids.filter((id) => !ignored?.has(id)), hidden)) return;
+  failed = null;
+  notBefore = before; // o intervalo conta entre uma ida para Ocultos e outra
+  forget = false;
+  writeList('hidden-seen', []);
+  writeList('steam-hidden-apps', []);
 }
 
-/** O que o plugin tirou de Ocultos, até alguém perguntar: se um destes voltar para lá, foi outra pessoa. */
-const takenOut = new Set<number>();
-export function readTakenOut(): number[] {
-  const apps = [...takenOut];
-  takenOut.clear();
-  return apps;
+/** Outro PC escondeu ou mostrou os jogos? */
+function changedElsewhere(f: Filter, hidden: HiddenCollection, ignored: ReadonlySet<number> | null): boolean {
+  const covered = f.covered().map((app) => app.appid).filter((id) => !ignored?.has(id));
+  if (!f.hiding()) return covered.filter((id) => hidden.apps.has(id)).length * 2 > covered.length;
+  const known = new Set(covered);
+  const seen = readList('hidden-seen').filter((id) => known.has(id));
+  return seen.filter((id) => !hidden.apps.has(id)).length * 2 > seen.length;
 }
 
-function takeOut(ids: readonly number[], hidden: HiddenCollection): boolean {
-  const inside = ids.filter((id) => hidden.apps.has(id));
-  if (inside.length) hidden.RemoveApps(inside.map((appid) => overview(appid) ?? { appid }));
-  for (const id of inside) if (!hidden.apps.has(id)) takenOut.add(id);
-  return inside.length > 0;
+/** Um jogo que deixou de ser privado sai de Ocultos. Um que a Steam ainda não carregou fica como está. */
+function releasePublic(f: Filter, hidden: HiddenCollection, ignored: ReadonlySet<number> | null, covered: ReadonlySet<number>) {
+  const ids = readList('hidden-seen').filter((id) => !covered.has(id) && !ignored?.has(id) && overview(id)?.visible_in_game_list);
+  const marks = f.privateCount();
+  // Sem nenhum privado, vários de uma vez: é a lista da Steam que não chegou.
+  if (marks === null || (!marks && ids.length > 1)) return;
+  takeOut(ids, hidden);
 }
 
-/**
- * Acerta as anotações com o que está arquivado agora. Um arquivado que o filtro tinha marcado passa a
- * ser só arquivado, e mostrar os jogos não o traz de volta. Um que voltou da estante sai de Ocultos, a
- * não ser que o filtro o esconda. Devolve true se algum saiu.
- */
-function settleArchived(wanted: ReadonlySet<number>): boolean {
-  const archived = getArchived();
-  if (!archived) return false;
-  const marked = readMarked();
-  const both = marked.filter((id) => archived.has(id));
-  if (both.length) {
-    writeKept([...new Set([...readKept(), ...both])]);
-    writeMarked(marked.filter((id) => !archived.has(id)));
-  }
-  const kept = readKept();
-  const back = kept.filter((id) => !archived.has(id) && overview(id));
-  if (!back.length) return false;
-  step = 'remove';
-  const hidden = hiddenCollection();
-  if (!hidden) {
-    failed = step;
-    return false;
-  }
-  const still = back.filter((id) => wanted.has(id));
-  if (still.length) writeMarked([...readMarked(), ...still]);
-  const removed = takeOut(back.filter((id) => !wanted.has(id)), hidden);
-  writeKept(kept.filter((id) => !back.includes(id)));
-  return removed;
-}
-
-/** Destes jogos, os que estão nesta Biblioteca e fora de Ocultos. */
-function outside(ids: Iterable<number>, hidden: HiddenCollection | null | undefined): App[] {
-  return [...ids]
-    .filter((id) => !hidden?.apps.has(id))
-    .map(overview)
-    .filter((ov) => ov && ov.visible_in_game_list !== false);
-}
-
-/** Jogos que faltam em Ocultos. Os já anotados ficam de fora: se saíram de lá, foi escolha de alguém. */
-function missing(wanted: readonly App[], hidden: HiddenCollection): App[] {
-  const marked = new Set(readMarked());
-  return wanted.filter((app) => !hidden.apps.has(app.appid) && !marked.has(app.appid));
-}
-
-function schedule(delay: number) {
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    timer = undefined;
-    guard(mark);
-    notify();
-  }, delay);
-}
-
-function mark() {
-  step = 'add';
-  clearTimeout(timer);
-  timer = undefined;
-  const archived = getArchived();
-  const wanted = (enabled ? readWanted() : null) ?? [];
-  if (!wanted.length && !archived?.size) return;
-  const hidden = hiddenCollection();
-  if (!hidden) {
-    failed = step;
+function putIn(hidden: HiddenCollection, covered: readonly App[]) {
+  const missing = covered.filter((app) => !hidden.apps.has(app.appid));
+  if (!missing.length) {
+    failed = null;
     return;
   }
-  const keep = outside(archived ?? [], hidden);
-  const byFilter = missing(wanted, hidden).filter((app) => !archived?.has(app.appid));
-  const apps = [...keep, ...byFilter];
+  if (Date.now() < notBefore) return;
+  notBefore = Date.now() + RETRY_GAP;
+  failed = 'add';
+  hidden.AddApps([...missing]);
+  if (!missing.every((app) => hidden.apps.has(app.appid))) return;
   failed = null;
-  if (!apps.length) return;
-  const delay = notBefore - Date.now();
-  if (delay > 0) return schedule(delay);
-  if (!cloudReady()) return schedule(CLOUD_RETRY);
-
-  notBefore = Date.now() + MARK_GAP;
-  const before = readMarked();
-  const keptBefore = readKept();
-  const note = (list: readonly App[]) => {
-    const ids = new Set(list.map((app) => app.appid));
-    if (byFilter.length) writeMarked([...before, ...byFilter.map((app) => app.appid).filter((id) => ids.has(id))]);
-    if (keep.length) writeKept([...new Set([...keptBefore, ...keep.map((app) => app.appid).filter((id) => ids.has(id))])]);
-  };
-  note(apps);
-  try {
-    hidden.AddApps([...apps]);
-  } finally {
-    // AddApps atualiza a coleção na hora. O que não entrou não é nosso.
-    const added = apps.filter((app) => hidden.apps.has(app.appid));
-    if (added.length < apps.length) {
-      failed = step;
-      note(added);
-    }
-  }
+  notBefore = Date.now() + ADD_GAP;
 }
 
-function guard<T>(run: () => T): T | undefined {
+function reconcile(f: Filter) {
+  const hiding = f.hiding();
+  if (!hiding && failed === 'remove') {
+    if (Date.now() >= notBefore) bringBack(f);
+    return;
+  }
+  if (Date.now() < settledAt || !cloudReady()) return;
+  const hidden = hiddenCollection();
+  const ignored = readIgnored();
+  if (!hidden || ignored === undefined) {
+    if (hiding) failed = 'add';
+    return;
+  }
+  if (forget) writeList('hidden-seen', []);
+  forget = false;
+  if (changedElsewhere(f, hidden, ignored)) {
+    if (!suspected) {
+      suspected = true;
+      return;
+    }
+    suspected = false;
+    f.follow(!hiding);
+    if (hiding) {
+      // O outro PC pode não ter a lista da versão 0.4.
+      takeOut(readList('steam-hidden-apps').filter((id) => !ignored?.has(id)), hidden);
+      writeList('hidden-seen', []);
+      writeList('steam-hidden-apps', []);
+      return;
+    }
+  }
+  suspected = false;
+  if (!f.hiding()) return;
+  const covered = f.covered();
+  const ids = new Set(covered.map((app) => app.appid));
+  releasePublic(f, hidden, ignored, ids);
+  putIn(hidden, covered);
+  // Os que já não são privados e continuam lá seguem anotados, senão "mostrar" não os traria de volta.
+  const seen = new Set([...ids, ...readList('hidden-seen')]);
+  writeList('hidden-seen', [...seen].filter((id) => hidden.apps.has(id)).sort((a, b) => a - b));
+}
+
+/** Nunca lança erro: esconder neste PC não pode depender da conta. */
+function guard(run: (f: Filter) => void) {
+  if (!filter || Date.now() < pausedUntil) return;
   try {
-    return run();
+    run(filter);
   } catch (e) {
-    failed = step;
+    failed ??= filter.hiding() ? 'add' : 'remove';
+    pausedUntil = Date.now() + RETRY_GAP;
     console.error('[save-state-steam] não consegui atualizar os jogos ocultos da Steam', e);
-    return undefined;
   }
 }
 
-/**
- * Deixa Ocultos de acordo com o filtro. Nunca lança erro: esconder neste PC não pode depender disto.
- * prune: também desmarca o que o filtro deixou de esconder (os privados saíram dele, por exemplo).
- * Devolve true se algum jogo saiu de Ocultos: as listas precisam ser recalculadas.
- */
-export function syncSteamHidden(prune = false, turnedOff = false): boolean {
-  return (
-    guard(() => {
-      const wanted = readWanted();
-      if (wanted === undefined) return false;
-      // Com a opção desligada aqui, o que outro PC colocou fica: só sai o que ficou para trás ao desligar.
-      const all = wanted === null || turnedOff || (!enabled && failed === 'remove');
-      failed = null;
-      const ids = wanted && new Set(wanted.map((app) => app.appid));
-      const back = settleArchived((enabled && ids) || new Set());
-      const removed = all ? unmark(null) : prune ? unmark(ids) : false;
-      mark();
-      return removed || back;
-    }) ?? false
-  );
+/** A pessoa escolheu esconder ou mostrar: vale na conta. */
+export function applyHide(hiding: boolean) {
+  shown = ''; // a interface mostra agora o estado desta escolha: a próxima checagem avisa se ele mudar
+  suspected = false;
+  pausedUntil = 0;
+  if (!hiding) {
+    if (filter) guard(bringBack);
+    else failed = 'remove'; // a Steam ainda não carregou os jogos
+    return;
+  }
+  // Ligar de novo tenta outra vez, sem esperar.
+  if (failed) notBefore = 0;
+  failed = null;
+  forget = true;
+  guard(reconcile);
 }
 
-/** Os arquivados no Save State agora, ou null sem a conta. Devolve true se algum jogo saiu de Ocultos. */
-export function setArchived(apps: ReadonlySet<number> | null, owner: string): boolean {
-  savedArchived = apps;
-  archivedOwner = owner;
-  return syncSteamHidden();
+/** "Esconder ao abrir a Steam": o que outro PC mostrou antes não desfaz isto. */
+export function forgetSeen() {
+  forget = true;
 }
 
-/** Quantos destes ainda iriam para Ocultos. Sem saber quem já está lá, todos os desta Biblioteca. */
-export function countOutsideHidden(apps: ReadonlySet<number>): number {
-  const hidden = hiddenCollection();
-  return outside(apps, hidden).length;
-}
+/** Os privados mudaram: acerta agora, sem esperar a próxima checagem. */
+export const settleSteamHidden = () => guard(reconcile);
 
-// ---------- ocultar à mão ----------
-// O menu Ocultar da Steam passa por SetAppsAsHidden. O plugin usa AddApps direto, então não se confunde.
-const HAND_PATCHED = '__saveStateHandPatched';
-let handHook = false;
-/** Ocultados à mão neste PC, até alguém perguntar. */
-const byHand = new Set<number>();
-export const hasHandHook = () => handHook;
-/** Este jogo acabou de ser ocultado à mão, neste PC? */
-export const takeByHand = (appid: number) => byHand.delete(appid);
-
-function hookHand() {
+function coveredCount(): number {
   try {
-    const store = (window as any).collectionStore;
-    const owner = store && findOwner(store, 'SetAppsAsHidden');
-    if (!owner) return;
-    if (!owner[HAND_PATCHED]) {
-      const ok = hookMethod(owner, 'SetAppsAsHidden', (fn, bindTo) =>
-        function (this: object, apps: unknown, hide: unknown, ...rest: unknown[]) {
-          if (Array.isArray(apps)) for (const app of apps) hide === true ? byHand.add(Number(app)) : byHand.delete(Number(app));
-          return fn.call(bindTo ?? this, apps, hide, ...rest);
-        },
-      );
-      if (!ok) return;
-      owner[HAND_PATCHED] = true;
-    }
-    handHook = true;
-  } catch (e) {
-    console.warn('[save-state-steam] não deu para acompanhar o menu Ocultar da Steam', e);
+    return filter?.covered().length ?? 0;
+  } catch {
+    return 0;
   }
 }
 
-/** Um arquivado que alguém tirou de Ocultos volta para lá. */
-export function keepArchivedHidden() {
-  const archived = getArchived();
-  if (!archived?.size || failed || timer !== undefined) return;
-  const hidden = hiddenCollection();
-  if (hidden && outside(archived, hidden).length) syncSteamHidden();
-}
-
-/** Chamado uma vez, quando o filtro termina de carregar. */
-export function startSteamHidden(wanted: () => Wanted): boolean {
-  readWanted = wanted;
-  notBefore = Date.now() + START_DELAY;
-  settledAt = notBefore;
-  hookHand();
-  return syncSteamHidden();
-}
-
-export function setHideInSteam(v: boolean) {
-  enabled = v;
-  writePreference('hide-in-steam', v);
-  syncSteamHidden(false, !v);
+function tick() {
+  guard(reconcile);
+  // A interface só é avisada quando muda algo que ela mostra.
+  const now = `${getHiddenState()} ${coveredCount()} ${readIgnored()?.size}`;
+  if (now === shown) return;
+  shown = now;
   notify();
 }
 
+/** Chamado uma vez, quando o filtro termina de carregar. */
+export function startSteamHidden(f: Filter) {
+  if (filter) return;
+  filter = f;
+  settledAt = Date.now() + START_DELAY;
+  if (failed === 'remove') guard(bringBack);
+  setInterval(tick, TICK);
+}
+
 /**
- * Para as configurações e o diagnóstico. stuck: jogos podem ter ficado em Ocultos ao mostrar.
- * count: jogos marcados aqui que estão em Ocultos agora.
+ * Para as configurações e o diagnóstico. waiting: escondidos neste PC, faltam em Ocultos ·
+ * failed: a Steam não os pôs lá · stuck: ela não os tirou de lá ao mostrar.
  */
-export function getSteamHiddenInfo(): { state: 'ok' | 'waiting' | 'failed' | 'stuck'; count: number } {
-  const hidden = hiddenCollection();
-  const count = hidden ? readMarked().filter((id) => hidden.apps.has(id)).length : 0;
-  return { state: failed === 'add' ? 'failed' : failed ? 'stuck' : timer !== undefined ? 'waiting' : 'ok', count };
+export function getHiddenState(): 'ok' | 'waiting' | 'failed' | 'stuck' {
+  if (failed) return failed === 'add' ? 'failed' : 'stuck';
+  if (!filter?.hiding()) return 'ok';
+  try {
+    const hidden = hiddenCollection();
+    return !hidden || filter.covered().some((app) => !hidden.apps.has(app.appid)) ? 'waiting' : 'ok';
+  } catch {
+    return 'waiting';
+  }
 }

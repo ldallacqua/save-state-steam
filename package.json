@@ -25,8 +25,8 @@
     "react-dom": "^19.1.1",
     "typescript": "^5.9.3"
   },
-  "version": "0.4.0",
-  "description": "Collection-based game statuses in the Steam desktop library.",
+  "version": "0.5.0",
+  "description": "Hide adult and private games from the Steam Library, the Store and your other devices.",
   "repository": {
     "url": "git+https://github.com/ldallacqua/save-state.git",
     "directory": "steam-plugin",

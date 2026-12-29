@@ -1,66 +1,34 @@
-// Save State for Steam — painel nas configurações do Millennium.
+// Save State for Steam — painel de configurações do plugin, no drawer do Millennium.
 //
-// O painel abre num drawer estreito: cada Field vira um card com ≈240px úteis (label 14px,
-// descrição 12px). Por isso: textos de 1–3 linhas, listas compactas dentro de um card só
-// (em vez de um card por item) e detalhes sob demanda.
-import { DialogButton, Dropdown, Field, Toggle } from 'millennium';
-import { FocusEvent, MouseEvent as ReactMouseEvent, useEffect, useState, useSyncExternalStore } from 'react';
+// Só aqui se diz o que a extensão esconde e onde os jogos estão. Nenhuma outra tela dá a entender que falta
+// algo: a graça é quem usa o PC de outra pessoa não ficar sabendo.
+import { Field, Toggle, DialogButton } from 'millennium';
+import { useEffect, useState, useSyncExternalStore, type FocusEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import {
-  arePrivateNewlyIncluded,
-  chooseHide,
   getCoveredGames,
-  isAdultFilterAvailable,
   isHidingAdult,
   isHidingOnStart,
   isPrivateUnknown,
+  setHide,
   setHideOnStart,
-  settlePrivateIncluded,
 } from './adult-filter';
-import {
-  AUTO_HOLD_DAYS,
-  findAutoHoldStatuses,
-  getAutoHoldDays,
-  getAutoHoldState,
-  getAutoHoldVersion,
-  getAutoPlay,
-  getAutoPlayState,
-  setAutoHoldDays,
-  setAutoPlay,
-  subscribeAutoHold,
-} from './auto-hold';
-import {
-  countOf,
-  describeCollection,
-  getConflicts,
-  getOverrides,
-  getVersion,
-  isDefaultStatus,
-  isExclusiveEnforced,
-  setExclusiveEnforced,
-  setOverride,
-  staticCollections,
-  subscribe,
-} from './collections';
-import { customVars, ensureStyles, StatusIcon } from './components';
+import { getVersion, readIgnored, subscribe } from './collections';
+import { ensureStyles } from './components';
 import {
   buildReport,
   copyText,
-  type Environment,
   getChecks,
   getDiagnosticsVersion,
   loadEnvironment,
   subscribeDiagnostics,
   summarize,
+  type Environment,
   type Tone,
 } from './diagnostics';
-import { canOpenFolder, exportGames, openFolder } from './export';
-import { getLibraryViewVersion, getRowArt, ROW_ART_MODES, RowArtMode, setRowArt, subscribeLibraryView } from './library-view';
 import { strings } from './localization';
-import { getSyncView, subscribeSync } from './score-sync';
-import { getSteamHiddenInfo, isHidingInSteam, setHideInSteam } from './steam-hidden';
-import { SyncSection } from './sync-settings';
+import { getHiddenState } from './steam-hidden';
 
-const { common, guide: guideText, settings: text } = strings;
+const text = strings.settings;
 
 // O painel fica numa janela da Steam sem o nosso CSS: injeta ao montar.
 const styleRef = (el: HTMLElement | null) => ensureStyles(el?.ownerDocument);
@@ -70,304 +38,32 @@ const styleRef = (el: HTMLElement | null) => ensureStyles(el?.ownerDocument);
 const keepMouseSelection = (e: ReactMouseEvent) => e.stopPropagation();
 const selectAll = (e: FocusEvent<HTMLElement>) => e.currentTarget.ownerDocument.defaultView?.getSelection()?.selectAllChildren(e.currentTarget);
 
-const CONFLICTS_SHOWN = 5;
-
-// =====================================================================
-// Sugestão de uso: para quem não sabe por onde começar. Cada um organiza como quiser.
-// =====================================================================
-const GUIDE = ['playing', 'on-hold', 'up-next', 'backlog', 'maybe', 'played', 'completed', 'dropped', 'ignored'] as const;
-
-function StatusGuide() {
-  return (
-    <div className="ss-guide">
-      <p>{guideText.intro}</p>
-      <ul>
-        {GUIDE.map((key) => (
-          <li key={key} className="ss-guide-row" data-status={key}>
-            <span className="ss-set-icon" aria-hidden="true">
-              <StatusIcon status={key} />
-            </span>
-            <span>
-              <strong>{key.replace('-', ' ').toUpperCase()}</strong>: {guideText[key]}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p>{guideText.collections}</p>
-    </div>
-  );
-}
-
-// =====================================================================
-// Coleções de status: uma lista compacta num card só
-// =====================================================================
-function CollectionsSection() {
-  /** null = automático: aberta quando nenhuma coleção conta como status */
-  const [guide, setGuide] = useState<boolean | null>(null);
-  const overrides = getOverrides();
-  const conflicts = getConflicts();
-  // Ordem fixa (a do menu Status, depois as outras por nome): ligar e desligar não muda a posição.
-  const rows = staticCollections()
-    .map((c) => {
-      const byDefault = isDefaultStatus(c);
-      return { c, byDefault, on: overrides[c.id] ?? byDefault, info: describeCollection(c) };
-    })
-    .sort((a, b) => a.info.group - b.info.group || a.info.order - b.info.order || a.info.name.localeCompare(b.info.name));
-
-  const showGuide = guide ?? !rows.some((r) => r.on);
-
-  return (
-    <Field
-      label={text.collections}
-      childrenLayout="below"
-      description={
-        <div>
-          {text.collectionsDescription}
-          <button type="button" className="ss-set-link" aria-expanded={showGuide} onClick={() => setGuide(!showGuide)}>
-            {showGuide ? text.hideGuide : text.showGuide}
-          </button>
-          {showGuide && <StatusGuide />}
-        </div>
-      }
-    >
-      <div ref={styleRef} className="ss-set">
-        {rows.length === 0 && <div className="ss-set-empty">{text.noCollections}</div>}
-        {rows.map(({ c, byDefault, on, info }) => {
-          const n = countOf(c);
-          return (
-            <div
-              key={c.id}
-              className="ss-set-row"
-              data-on={on ? 'true' : 'false'}
-              data-status={on ? info.key : 'none'}
-              style={on ? customVars(info) : undefined}
-            >
-              <span className="ss-set-icon" aria-hidden="true">
-                {on && <StatusIcon status={info.key} />}
-              </span>
-              <span className="ss-set-title">
-                <span className="ss-set-name" title={c.displayName}>{c.displayName}</span>
-                <span className="ss-set-count" title={common.gameCount(n)}>({n})</span>
-              </span>
-              <Toggle value={on} onChange={(v) => setOverride(c.id, v === byDefault ? null : v)} />
-            </div>
-          );
-        })}
-        {conflicts.length > 0 && (
-          <div className="ss-set-note" role="note">
-            <strong>{text.conflicts(conflicts.length)}</strong> {text.resolveConflicts}
-            <ul>
-              {conflicts.slice(0, CONFLICTS_SHOWN).map((g) => (
-                <li key={g.appid}>
-                  {g.name} <span>({g.statuses.join(' + ')})</span>
-                </li>
-              ))}
-              {conflicts.length > CONFLICTS_SHOWN && <li>{text.more(conflicts.length - CONFLICTS_SHOWN)}</li>}
-            </ul>
-          </div>
-        )}
-      </div>
-    </Field>
-  );
-}
-
-// =====================================================================
-// Exportar lista de jogos: um CSV para mandar a uma IA. O resultado ocupa o lugar da descrição,
-// como a cópia do relatório no diagnóstico.
-// =====================================================================
-type ExportView =
-  | { kind: 'idle' | 'saving' | 'loading' | 'copied' | 'copy-failed' }
-  | { kind: 'saved'; path: string; file: string; folder: string; games: number; noScores: boolean }
-  | { kind: 'failed'; csv: string };
-
-/** Só o nome da pasta ("Downloads"): o caminho inteiro fica no title. */
-const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
-
-function ExportSection() {
-  const [view, setView] = useState<ExportView>({ kind: 'idle' });
-
-  const onSave = async () => {
-    setView({ kind: 'saving' });
-    const result = await exportGames();
-    if (result.status === 'saved') setView({ ...result, kind: 'saved' });
-    else if (result.status === 'failed') setView({ kind: 'failed', csv: result.csv });
-    else setView({ kind: 'loading' });
-  };
-
-  const onCopy = async (e: ReactMouseEvent<HTMLButtonElement>) => {
-    if (view.kind !== 'failed') return;
-    const doc = e.currentTarget?.ownerDocument ?? document;
-    setView((await copyText(view.csv, doc)) ? { kind: 'copied' } : { kind: 'copy-failed' });
-  };
-
-  // role="status" fica sempre no mesmo elemento: leitores de tela anunciam só a frase nova.
-  const message =
-    view.kind === 'saved' ? text.csvSaved(view.games, folderName(view.folder))
-      : view.kind === 'failed' ? text.csvFailed
-        : view.kind === 'loading' ? text.csvLoading
-          : view.kind === 'copied' ? text.csvCopied
-            : view.kind === 'copy-failed' ? text.csvCopyFailed
-              : `${text.exportDescription} ${text.exportLeavesOut(isHidingAdult())}`;
-
-  const description = (
-    <div ref={styleRef}>
-      <div role="status">
-        {/* As notas ficaram de fora (arquivo de notas ilegível): vem antes, para não separar a frase do arquivo. */}
-        {view.kind === 'saved' && view.noScores && <span className="ss-export-warn">{text.csvNoScores}</span>}
-        {message}
-      </div>
-      {view.kind === 'saved' && (
-        <>
-          <div className="ss-export-file" title={view.path} onMouseDown={keepMouseSelection}>
-            {view.file}
-          </div>
-          {canOpenFolder() && (
-            <button type="button" className="ss-set-link" onClick={() => openFolder(view.folder)}>
-              {text.openFolder}
-            </button>
-          )}
-        </>
-      )}
-      {view.kind === 'failed' && (
-        <button type="button" className="ss-set-link" onClick={onCopy}>
-          {text.copyCsv}
-        </button>
-      )}
-    </div>
-  );
-
-  return (
-    <Field label={text.exportList} childrenLayout="below" description={description}>
-      {/* inline: o CSS dos botões da Steam ganharia de uma classe nossa */}
-      <DialogButton style={{ width: '100%', minWidth: 0 }} disabled={view.kind === 'saving'} onClick={onSave}>
-        {view.kind === 'saving' ? text.savingCsv : text.saveCsv}
-      </DialogButton>
-    </Field>
-  );
-}
-
-// =====================================================================
-// Mover para PLAYING ao abrir: mantém COMPLETED e PLAYED
-// =====================================================================
-function AutoPlaySection() {
-  useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
-  const { playing, completed, played } = findAutoHoldStatuses();
-  const on = getAutoPlay();
-  const { moved } = getAutoPlayState();
-  const name = playing?.name ?? 'PLAYING';
-  const stays = [completed?.name, played?.name].filter((name): name is string => !!name);
-
-  const description = !playing ? (
-    text.launchRequiresPlaying
-  ) : (
-    <div>
-      {text.launchDescription(playing.name)}
-      {stays.length > 0 && <> {text.keepsStatus(stays)}</>}
-      {on && moved > 0 && (
-        <div className="ss-set-moved">
-          {text.movedThisSession(moved, playing.name)}
-        </div>
-      )}
-    </div>
-  );
-
-  return (
-    <Field label={text.moveOnLaunch(name)} description={description}>
-      <Toggle value={on} disabled={!playing && !on} onChange={setAutoPlay} />
-    </Field>
-  );
-}
-
-// =====================================================================
-// Pausar jogos parados: PLAYING → ON HOLD pela última vez que o jogo foi aberto
-// =====================================================================
-function AutoHoldSection() {
-  useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
-  const { playing, hold } = findAutoHoldStatuses();
-  const days = getAutoHoldDays();
-  const { moved } = getAutoHoldState();
-  const returns = getAutoPlay();
-  const choices: number[] = AUTO_HOLD_DAYS.includes(days as (typeof AUTO_HOLD_DAYS)[number]) || !days ? [...AUTO_HOLD_DAYS] : [...AUTO_HOLD_DAYS, days].sort((a, b) => a - b);
-  const options = [{ data: 0, label: common.off }, ...choices.map((d) => ({ data: d, label: common.days(d) }))];
-
-  const description =
-    !playing || !hold ? (
-      text.pauseRequiresCollections
-    ) : (
-      <div>
-        {text.pauseDescription(playing.name, hold.name)}{' '}
-        {returns ? text.resumeOnLaunch(playing.name) : text.enableResume}
-        {days > 0 && moved > 0 && (
-          <div className="ss-set-moved">
-            {text.movedThisSession(moved, hold.name)}
-          </div>
-        )}
-      </div>
-    );
-
-  return (
-    <Field label={text.pause} childrenLayout="below" description={description}>
-      <Dropdown
-        rgOptions={options}
-        selectedOption={days}
-        disabled={(!playing || !hold) && !days}
-        onChange={(o) => setAutoHoldDays(Number(o.data) || 0)}
-      />
-    </Field>
-  );
-}
-
-// =====================================================================
-// Imagens na lista de jogos: ícones da Steam, banners ou capas, em linhas mais altas
-// =====================================================================
-function RowArtSection() {
-  useSyncExternalStore(subscribeLibraryView, getLibraryViewVersion);
-  const options = ROW_ART_MODES.map((m) => ({ data: m, label: text.rowArtModes[m] }));
-  return (
-    <Field label={text.rowArt} childrenLayout="below" description={text.rowArtDescription}>
-      <Dropdown rgOptions={options} selectedOption={getRowArt()} onChange={(o) => setRowArt(o.data as RowArtMode)} />
-    </Field>
-  );
-}
-
 // =====================================================================
 // Esconder jogos privados: os adultos e os privados. A lista fica dentro do mesmo card
 // =====================================================================
 function PrivateSection() {
   const [showList, setShowList] = useState(false);
-  const { live, privateGames, pressWaiting, showStale } = useSyncExternalStore(subscribeSync, getSyncView);
-  // Aparece uma vez: fechar as configurações conta como lido.
-  const [included, setIncluded] = useState(false);
-  const newly = arePrivateNewlyIncluded();
-  useEffect(() => {
-    if (!newly) return undefined;
-    setIncluded(true);
-    return settlePrivateIncluded;
-  }, [newly]);
+  const games = getCoveredGames();
+  const state = getHiddenState();
+  const problem = state === 'stuck' ? text.hiddenStuck : state === 'failed' ? text.hiddenFailed : null;
 
-  const available = isAdultFilterAvailable();
-  const games = available ? getCoveredGames() : [];
-  const account = live && privateGames === 'on';
-  const status = showStale ? text.showStale : pressWaiting ? text.pressWaiting : null;
-
-  const description = !available ? (
-    text.adultUnavailable
-  ) : (
+  const description = (
     <div ref={styleRef}>
-      {account ? text.privateDescriptionAccount : text.privateDescription}
+      {text.privateDescription}
       {isPrivateUnknown() && <> {text.privateUnavailable}</>}
       {/* role="status" fica sempre montado: leitores de tela anunciam só a frase nova. */}
-      <div role="status">{status && <div className="ss-set-moved">{status}</div>}</div>
-      {included && <div className="ss-set-moved">{text.privateIncluded}</div>}
-      {games.length === 0 ? (
-        <> {text.noPrivateGames}</>
-      ) : (
+      <div role="status">
+        {problem && <div className="ss-set-note">{problem}</div>}
+        {state === 'waiting' && <div className="ss-set-moved">{text.hiddenWaiting}</div>}
+      </div>
+      {games.length === 0 && <div className="ss-set-moved">{text.noPrivateGames}</div>}
+      {games.length > 0 && (
         <button type="button" className="ss-set-link" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
           {showList ? text.hidePrivateList : text.showPrivateList(games.length)}
         </button>
       )}
       {showList && games.length > 0 && (
-        <ul className="ss-set-games" aria-label={text.privateList}>
+        <ul className="ss-set-games" aria-label={text.privateList} tabIndex={0}>
           {games.map((g) => (
             <li key={g.appid}>
               <span>{g.name}</span> <small>{g.adult ? text.reasonAdult : text.reasonPrivate}</small>
@@ -380,56 +76,36 @@ function PrivateSection() {
 
   return (
     <Field label={text.hidePrivate} description={description}>
-      <Toggle value={isHidingAdult()} disabled={!available} onChange={chooseHide} />
+      <Toggle value={isHidingAdult()} onChange={setHide} />
     </Field>
   );
 }
 
 // =====================================================================
-// Esconder em outros aparelhos: os mesmos jogos entram na coleção Ocultos da conta
+// A coleção Ignored: os jogos que "mostrar" não tira de Ocultos
 // =====================================================================
-function HideInSteamSection() {
-  const { live, privateGames } = useSyncExternalStore(subscribeSync, getSyncView);
-  const account = live && privateGames === 'on';
-  const available = isAdultFilterAvailable();
-  const on = isHidingInSteam();
-  const { state, count } = getSteamHiddenInfo();
-  // Jogos que ficaram em Ocultos ao mostrar: avisa mesmo com o filtro ou a opção desligados.
-  const active = on && isHidingAdult();
-  const problem = state === 'stuck' ? text.hideInSteamStuck : active && state === 'failed' ? text.hideInSteamFailed : null;
-  const status = !active || problem ? null
-    : state === 'waiting' ? text.hideInSteamWaiting
-      : count > 0 ? text.hideInSteamCount(count) : null;
-
+function IgnoredSection() {
+  const ignored = readIgnored();
   return (
     <Field
-      label={text.hideInSteam}
+      label={text.ignored}
       description={
         <div ref={styleRef}>
-          {available ? text.hideInSteamDescription : text.adultUnavailable}
-          {available && !account && <> {text.hideInSteamThisPc}</>}
-          {/* role="status" fica sempre montado: leitores de tela anunciam só a frase nova. */}
-          <div role="status">
-            {problem && <div className="ss-set-note">{problem}</div>}
-            {status && <div className="ss-set-moved">{status}</div>}
-          </div>
+          {text.ignoredDescription}
+          {ignored !== undefined && <div className="ss-set-moved">{ignored ? text.ignoredFound(ignored.size) : text.ignoredMissing}</div>}
         </div>
       }
-    >
-      <Toggle value={on} disabled={!available && !on} onChange={setHideInSteam} />
-    </Field>
+    />
   );
 }
 
 // =====================================================================
-// Esconder ao abrir a Steam: cada sessão começa com os jogos escondidos, só neste PC
+// Esconder ao abrir a Steam: cada sessão neste PC começa com os jogos escondidos
 // =====================================================================
 function HideOnStartSection() {
-  const available = isAdultFilterAvailable();
-  const on = isHidingOnStart();
   return (
-    <Field label={text.hideOnStart} description={available ? text.hideOnStartDescription : text.adultUnavailable}>
-      <Toggle value={on} disabled={!available && !on} onChange={setHideOnStart} />
+    <Field label={text.hideOnStart} description={text.hideOnStartDescription}>
+      <Toggle value={isHidingOnStart()} onChange={setHideOnStart} />
     </Field>
   );
 }
@@ -449,8 +125,6 @@ type CopyState = 'idle' | 'copied' | 'failed';
 
 function DiagnosticsSection() {
   useSyncExternalStore(subscribeDiagnostics, getDiagnosticsVersion);
-  useSyncExternalStore(subscribeAutoHold, getAutoHoldVersion);
-  useSyncExternalStore(subscribeLibraryView, getLibraryViewVersion);
   const [env, setEnv] = useState<Environment | null>(null);
   const [copy, setCopy] = useState<CopyState>('idle');
   /** null = automático: aberto quando algo precisa de atenção */
@@ -515,7 +189,7 @@ function DiagnosticsSection() {
             {open ? text.hideDetails : text.details}
           </button>
         </div>
-        {checks.some((c) => c.tone === 'waiting' && c.id !== 'scoreSync') && <p className="ss-diag-tip">{strings.diagnostics.waitingTip}</p>}
+        {checks.some((c) => c.tone === 'waiting' && (c.id === 'panicButton' || c.id === 'notifications')) && <p className="ss-diag-tip">{strings.diagnostics.waitingTip}</p>}
         {open && (
           <ul className="ss-diag-list">
             {checks.map((c) => (
@@ -541,17 +215,8 @@ export function SettingsPanel() {
 
   return (
     <>
-      <Field label={text.exclusive} description={text.exclusiveDescription}>
-        <Toggle value={isExclusiveEnforced()} onChange={setExclusiveEnforced} />
-      </Field>
-      <AutoPlaySection />
-      <AutoHoldSection />
-      <CollectionsSection />
-      <ExportSection />
-      <RowArtSection />
-      <SyncSection />
       <PrivateSection />
-      <HideInSteamSection />
+      <IgnoredSection />
       <HideOnStartSection />
       <DiagnosticsSection />
     </>

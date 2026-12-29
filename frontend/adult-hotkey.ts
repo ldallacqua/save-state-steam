@@ -8,7 +8,7 @@
 // menus): ensureStyles chama attachAdultHotkey ao preparar o documento. Fica na captura, como o
 // simulador de controle da Steam, que só mexe em Esc, Enter, setas, Backspace e F1–F9.
 import { isAdultHotkey } from '../shared/adult-content';
-import { chooseHide, isHidingAdult } from './adult-filter';
+import { isHidingAdult, setHide } from './adult-filter';
 import { markSeen } from './diagnostics';
 
 const attached = new WeakSet<Window>();
@@ -18,7 +18,7 @@ function onKeyDown(e: KeyboardEvent) {
   e.preventDefault();
   e.stopPropagation();
   try {
-    chooseHide(false);
+    setHide(false);
   } catch (err) {
     console.error('[save-state-steam] atalho dos jogos adultos', err);
   }

@@ -2,85 +2,63 @@
 
 [Português](hiding.pt-BR.md)
 
-For people who connected a Save State account. Without one, see [Without Save State](#without-save-state).
+**Hide** sends every adult game, and every game you marked private in Steam, to your account's **Hidden** collection. **Show** takes them all out, except the ones in your **Ignored** collection.
 
-## At a glance
-
-**Private means "I don't want others to see this". Archived means "I don't want this in my library anymore".**
-
-| | Private or adult | Archived |
+| The game is | Hide | Show |
 | --- | --- | --- |
-| Out of the Library | Only while you are hiding | Always |
-| Panic button and Ctrl+Shift+A | Hide and show them | Change nothing |
-| In Steam's **Hidden** | Only while you are hiding, and only with **Hide on other devices** on | Always |
-| How it comes back | Show the games | Take it out of the archive on Save State |
+| Adult, by Steam's own content marks | Goes to Hidden | Comes back |
+| Private (**Manage → Mark as Private** in Steam) | Goes to Hidden | Comes back |
+| Adult or private, **and in Ignored** | Goes to Hidden | **Stays in Hidden** |
+| Anything else | Nothing happens | Nothing happens |
 
-A game that is both follows the archived rule: it is always in Hidden.
+## Hide and show
 
-## Why is this game in Hidden?
+- **Hide:** the panic button (the crossed-out eye at the top of the Library), or **Hide private games** in the extension settings.
+- **Show:** **Ctrl+Shift+A** in the Library or the Store, or turn the setting off.
 
-Stop at the first "yes".
+On this PC the games disappear at once, before Steam updates Hidden. Adult games also leave the Store, the wishlist and the bell's sale notices, on PCs with the extension. Private games you own don't.
 
-| | Is the game… | Then | It leaves when you… |
-| --- | --- | --- | --- |
-| 1 | archived on Save State? | That is why | take it out of the archive on Save State |
-| 2 | adult or private, with games being hidden now and **Hide on other devices** on? | The extension put it there | show the games |
-| 3 | neither? | You hid it by hand | take it out of Hidden in Steam |
+## Games that never come back on their own
 
-## What you do, and what happens
+Steam doesn't record why a game is in Hidden. If you hide an adult demo by hand because you're done with it, the extension can't tell it from a game it put there, and Show would bring it back.
 
-What happens on one side happens on the other.
+So the choice is yours to write down, in a place Steam already saves:
 
-| You do this | In Steam | On Save State |
-| --- | --- | --- |
-| Press the panic button, or turn **Hide private games** on in either place | Private and adult games disappear | They disappear too, everywhere you are signed in |
-| Press Ctrl+Shift+A, or turn the setting off in either place | They come back. Archived games don't | They come back too |
-| Mark a game as private in Steam | It disappears while you are hiding | It becomes private: others stop seeing it |
-| Unmark that game in Steam | It comes back, unless it is adult | It becomes public, if Steam made it private |
-| Make a game private on Save State | It disappears while you are hiding | It is private, and only Save State makes it public |
-| Make a game public on Save State | It is no longer hidden | It is public |
-| Archive a game on Save State | It goes to Hidden | It is archived |
-| Take a game out of the archive on Save State | It leaves Hidden | It is back in the library |
-| Use **Hide this game** in Steam | It goes to Hidden | It is archived |
-| Take an archived game out of Hidden in Steam | It goes back to Hidden by itself | It stays archived |
+1. In Steam, create a collection named **Ignored**. Capital letters don't matter.
+2. Add the games that should stay in Hidden.
 
-The extension checks what changed on Save State at most once a minute, while Steam is in view. **Sync now** does it at once. Showing games from Steam reaches the site on your next visit.
+The extension never takes those games out. To get one back, open **View → Hidden Games** in Steam and remove it from Hidden yourself. If the game is adult or private, also take it out of Ignored, or the next Hide keeps it there again.
 
-## Cases that confuse
+Ignored alone doesn't hide a game. An ordinary game in Ignored goes to Hidden only if you hide it.
 
-- **An adult game you hide becomes private on Save State.** Hiding says you don't want it seen, and that includes people who visit your page.
-- **An adult game can stay in view.** If hiding made it private and you made it public on Save State, it is no longer hidden in Steam either.
-- **A demo, or a game that is not on Save State, is hidden just the same.** The extension keeps a note, and if you add the game one day it comes in private or archived.
-- **An adult or private game you had hidden by hand before connecting is not archived.** It becomes private, since that is the likelier reason. After connecting, **Hide this game** on that PC archives any game that is on Save State.
-- **A PC that was offline doesn't show what you hid later.** If its "show" arrives late, the newer "hide" stands, and the setting says so.
-- **Hide when Steam starts holds on that PC only.** It doesn't change the account or put anything in Hidden.
-- **In the Store, only adult games disappear.** Private and archived games are about your library.
-- **No screen says that games are hidden.** Only the setting explains what it does.
+## Two PCs, or a PC and a handheld
+
+There is no server and nothing to connect. Hidden, Ignored, the private marks and the adult marks all live in your Steam account, so each PC reads the same answer.
+
+- Hide or show on one PC, and the others with the extension follow in moments, or the next time Steam opens there.
+- Devices without the extension only see Hidden. The games leave their Library too, but not their Store.
+- A PC recognizes the change when more than half of those games enter or leave Hidden. Changing half of them or fewer by hand doesn't flip the rest.
+
+Use the same version on every PC. Version 0.4 keeps its own list and doesn't know about Ignored.
+
+## Questions
+
+**An adult game didn't go to Hidden.** Steam doesn't mark it as adult. Mark it private in Steam: right-click it, then **Manage → Mark as Private**.
+
+**I unmarked a private game.** It comes out of Hidden by itself while games are hidden, unless it's adult or in Ignored.
+
+**I took a game out of Hidden by hand, and it went back.** While games are hidden, every adult and private game belongs there. Show the games, or unmark it.
+
+**Does Hide when Steam starts reach my other devices?** Yes. It hides every time Steam opens on that PC, even if another one had shown the games.
+
+**I want to uninstall the extension.** Show the games first. Otherwise they stay in Hidden, and you take them out in Steam.
+
+**Are non-Steam games covered?** Usually not. The extension covers only what Steam marks as adult or private.
 
 ## Why it works this way
 
-| Decision | Reason |
-| --- | --- |
-| Archived games go to Hidden | Steam has no archive. Hidden is the only way to take a game out of the Library on every device. |
-| Only Save State takes a game out of the archive | If showing games, or a click in Steam, took them out of Hidden, archived games would come back without being asked to. |
-| Hiding and showing hold everywhere | A state for each device left the question "where did I hide it?". Now there is one answer. |
-| Between a late "show" and a newer "hide", hiding wins | Showing by mistake what someone hid is the worst error possible here. |
-| Steam makes public only what Steam made private | What you made private on Save State was your choice there. |
-| Nothing on screen says games are hidden | Someone using your PC shouldn't even know there is something to look for. |
-| Everything is written down in the account | It is how we know what to bring back. |
+- **Hidden is the only thing that reaches every device.** A filter in the extension stops at the PC it runs on.
+- **No server.** Everything needed is already in the Steam account. An earlier version synced with Save State, and two services with different ideas of private, archived and hidden needed too many rules.
+- **Ignored instead of a list of our own.** A list on one PC is missing on the other, and it can be lost. A collection syncs, and you can see and edit it in Steam.
 
-## What is written down
-
-| Note | What for |
-| --- | --- |
-| Whether games are hidden, and when they were last hidden | One state for every place |
-| Whether you or Steam made each game private | Unmarking in Steam undoes only what Steam did |
-| What the extension put in Hidden, and whether for being private or archived | Showing games takes out the private ones and leaves the archived. Any connected PC takes out what another put in |
-
-A game you hid by hand is never listed as one the extension put there for being private, so showing games leaves it alone.
-
-## Without Save State
-
-The panic button, the shortcut and the settings work the same, on that PC only. There is no archive: what you hide by hand in Steam stays hidden, and the extension leaves it alone. With **Hide on other devices** on, only the PC that put a game in Hidden takes it out.
-
-How the code does it: [Architecture](architecture.md#hide-on-other-devices).
+For the code, read [Architecture](architecture.md#hidden-collection).

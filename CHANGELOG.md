@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+The extension now does one thing: hide adult and private games. Update every PC that uses it, and read [Update from 0.4](README.md#update-from-04) first.
+
+- Hiding puts every adult game, and every game marked private in Steam, in your account's **Hidden** collection, always. Showing takes them all out. **Hide on other devices** is no longer an option.
+- Games in a Steam collection named **Ignored** never leave **Hidden** on their own. Only you take them out.
+- Two PCs follow each other through your Steam account, with no server and nothing to connect.
+- **Hide when Steam starts** hides for the whole account again.
+- Showing the games now also takes out of **Hidden** the adult and private games you had hidden by hand. Add them to **Ignored** to keep them there.
+- Removed statuses (picker, menu, badges and exclusive mode), automatic moves, scores, the CSV export, cover size, sidebar images and the connection to Save State. Status collections stay in Steam as they are, and the scores file stays on the PC.
+
 ## 0.4.0
 
 - **Sync with Save State** now covers private games, both ways. Games hidden or marked private here become private on savestate.gg, and private games there are hidden here, on every connected PC. A game made public there comes back here, and one you unmark in Steam becomes public there if it was Steam that made it private. The site asks you to allow it, and the first sync shows how many games will change and waits for your OK. A PC connected before this version keeps syncing scores alone until you allow it again.

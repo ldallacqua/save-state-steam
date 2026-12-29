@@ -2,18 +2,15 @@
 html, body { margin: 0; min-height: 100%; background: #151e2b; color: #e2e8ef; }
 .h-app { display: flex; min-height: 100vh; }
 .h-side { width: 270px; flex: none; background: #111924; border-right: 1px solid #304058; }
-.h-search { margin: 20px 16px 12px; padding: 10px 12px; color: #a7b8cc; background: #1c293b; border: 1px solid #304058; border-radius: 6px; }
+.h-top { display: flex; align-items: center; padding: 12px 10px 4px; }
+.h-home { flex: 1; box-sizing: border-box; height: 32px; padding: 7px 12px; border-radius: 2px; background: #25272d; font-size: 13px; }
+.h-collections { display: grid; place-items: center; width: 32px; height: 32px; margin-left: 4px; border-radius: 2px; background: #25272d; color: #8b929a; }
 .h-head { padding: 12px 18px 9px; font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
 .h-head span { color: #9aabbe; font-weight: 400; }
-.h-row { margin: 1px 7px; border-radius: 4px; }
+.h-row { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 1px 7px; padding: 0 10px; border-radius: 4px; }
 .h-row.is-selected { background: #304862; }
-.h-row.is-hovered:not(.is-selected) { background: #243449; }
-.h-row.is-uninstalled { color: #a5b4c5; }
-.h-entry { display: flex; align-items: center; min-height: 28px; padding: 0 10px; gap: 8px; }
 .h-row-icon { flex: none; width: 14px; height: 14px; border-radius: 3px; background: hsl(var(--fixture-hue) 32% 35%); }
 .h-labels { flex: 1; font-size: 13px; }
-.h-row svg { width: 12px; height: 12px; margin: 3px; stroke: #567389; }
-.h-row svg path { stroke: #567389; }
 .h-main { flex: 1; min-width: 0; }
 .h-hero {
   display: flex; align-items: flex-end; height: 295px; box-sizing: border-box; padding: 34px 38px;
@@ -24,16 +21,7 @@ html, body { margin: 0; min-height: 100%; background: #151e2b; color: #e2e8ef; }
   border-bottom: 1px solid #41546e;
 }
 .h-hero h1 { margin: 0; font-size: 43px; font-weight: 650; letter-spacing: -.035em; }
-.h-play { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px; border-radius: 4px; background: #83ad42; color: #111b08; font-size: 14px; font-weight: 700; }
-.h-stat { display: flex; flex-direction: column; gap: 4px; margin-left: 20px; font-size: 11px; color: #a7b8cc; text-transform: uppercase; }
-.h-stat b { font-size: 13px; color: #e6ecf3; text-transform: none; }
-.h-actions { display: flex; align-items: center; }
-.h-action { width: 32px; height: 32px; flex: none; box-sizing: border-box; display: grid; place-items: center; margin-inline-end: 10px; border-radius: 4px; background: #273448; }
 #results { padding: 12px; font: 12px/1.4 monospace; white-space: pre-wrap; }
-.h-context { width: 242px; margin: 16px; padding: 8px; background: #29333f; }
-.h-context header { padding: 7px 8px; font-size: 14px; }
-.h-context button { border: 0; width: 100%; padding: 6px 8px; color: inherit; background: transparent; font: inherit; }
-.h-context hr { border: 0; border-top: 1px solid #444e5a; }
 /* Imitação do drawer de configurações do Millennium. Medido na tela do usuário (125%): cards de
    ≈338px com 6px entre eles. As regras do Field vêm do sp.css da Steam (versão DesktopUI). */
 .h-settings {
@@ -57,5 +45,3 @@ html, body { margin: 0; min-height: 100%; background: #151e2b; color: #e2e8ef; }
 .h-toggle[aria-checked="true"] { background: #1a9fff; }
 .h-toggle[aria-checked="true"]::after { left: 21px; background: #fff; }
 .h-toggle:disabled { opacity: .4; cursor: default; }
-.h-dropdown { box-sizing: border-box; min-width: 160px; height: 32px; padding: 0 10px; border: 0; border-radius: 2px; background: #32353c; color: #dcdedf; font: 14px "Motiva Sans", "Segoe UI", sans-serif; }
-.h-dropdown:disabled { opacity: .5; }
